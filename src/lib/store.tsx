@@ -143,7 +143,6 @@ type Ctx = {
   addLedgerPurchase: (customerId: string, items: string, price: number) => void;
   addLedgerPayment: (customerId: string, amount: number, method: string) => void;
   setAvPlan: (customerId: string, installments: number) => void;
-  feed: { id: string; text: string; at: string }[];
 };
 
 const StoreContext = createContext<Ctx | null>(null);
@@ -193,7 +192,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     mergeSettings(load("caixa-central:settings", {})),
   );
   const [unit, setUnit] = useState<string>(() => load(UNIT_KEY, ""));
-  const [feed, setFeed] = useState<{ id: string; text: string; at: string }[]>([]);
   const store = settings.stores.includes(unit) ? unit : settings.stores[0]!;
   const setStore = useCallback((next: string) => {
     setUnit(next);
@@ -394,7 +392,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [products, customers, syncTick, refresh]);
 
   const push = useCallback((text: string) => {
-    setFeed((f) => [{ id: newId(), text, at: new Date().toISOString() }, ...f].slice(0, 20));
     toast(text);
   }, []);
 
@@ -781,7 +778,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addLedgerPurchase,
       addLedgerPayment,
       setAvPlan,
-      feed,
     }),
     [
       products,
@@ -811,7 +807,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addLedgerPurchase,
       addLedgerPayment,
       setAvPlan,
-      feed,
     ],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

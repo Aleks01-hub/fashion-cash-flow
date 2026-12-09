@@ -45,7 +45,7 @@ import {
 import { StatusBadge } from "@/components/StatusBadge";
 import { customerStatus, useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { brl, dateOnly, dateTime, localDay, parseMoney } from "@/lib/format";
+import { brl, dateOnly, localDay, parseMoney } from "@/lib/format";
 import { fillMessage, whatsAppNumber } from "@/lib/settings";
 import { CustomerLedger } from "./CustomerLedger";
 import { ProductsSection } from "./ProductsSection";
@@ -82,7 +82,7 @@ const NAV = [
 ] as const;
 
 export function DesktopPanel() {
-  const { customers, products, sales, feed, updateProduct, store, settings } = useStore();
+  const { customers, products, sales, updateProduct, store, settings } = useStore();
   const { can, user } = useAuth();
   const permOf = (id: string): Permission =>
     (id === "fichas" ? "clientes" : id === "fechamento" ? "gestao" : id) as Permission;
@@ -380,23 +380,6 @@ export function DesktopPanel() {
               <SalesTrendChart sales={sales} />
             </div>
             <MiniCalendar customers={customers} />
-            <section className="card-elevated rounded-2xl p-4">
-              <h2 className="mb-3 flex items-center gap-2 font-bold">
-                <Radio className="h-4 w-4 text-primary" /> Monitor em tempo real
-              </h2>
-              <div className="space-y-2">
-                {feed.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Aguardando eventos…</p>
-                ) : (
-                  feed.map((f) => (
-                    <div key={f.id} className="rounded-xl bg-muted p-3 text-sm">
-                      {f.text}
-                      <span className="ml-2 text-xs text-muted-foreground">{dateTime(f.at)}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
             <section className="card-elevated overflow-x-auto rounded-2xl p-4">
               <h2 className="mb-3 font-bold">Clientes em Atraso</h2>
               <Table>
