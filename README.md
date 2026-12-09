@@ -21,10 +21,10 @@ O sistema começa **vazio**: não há produtos nem clientes de demonstração. S
 
 ## Como rodar neste computador
 
-Pré-requisitos: Docker, Java 17+, Maven e Node.js 22+. No Windows, use o WSL (os scripts são em bash).
+Pré-requisitos: Docker, Java 17+ e Node.js 22+ (o Maven vem junto, em `backend/mvnw`). No Windows, também o Git for Windows.
 
 1. Copie `.env.example` para `.env` e troque **todas** as senhas de exemplo por senhas fortes e diferentes (o `.env` não vai para o Git).
-2. Rode `./scripts/start.sh`. Ele sobe o banco, a API (`http://localhost:8080`) e a tela (`http://localhost:5173`).
+2. Com o Docker Desktop aberto, dê dois cliques em `iniciar.cmd` (Windows) ou rode `./scripts/start.sh`. Isso sobe o banco, a API (`http://localhost:8080`) e a tela (`http://localhost:5173`).
 3. Entre com o login `admin` e a senha definida em `INITIAL_ADMIN_PASSWORD`. O administrador só é criado quando a tabela de usuários está vazia.
 
 Endpoint de saúde: `GET http://localhost:8080/api/health`. Não rode `docker compose down -v`: isso apaga o banco.
@@ -36,7 +36,7 @@ Endpoint de saúde: `GET http://localhost:8080/api/health`. Não rode `docker co
 
 ## Testes
 
-`cd backend && mvn test` (usa H2 em memória, não o MySQL real). Antes de vender de verdade, siga `docs/PRODUCTION_READINESS.md`.
+`cd backend && ./mvnw test` (usa H2 em memória, não o MySQL real). Antes de vender de verdade, siga `docs/PRODUCTION_READINESS.md`.
 
 ## Observação
 

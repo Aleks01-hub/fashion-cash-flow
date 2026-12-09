@@ -14,26 +14,28 @@ for var in DATABASE_PASSWORD MYSQL_ROOT_PASSWORD INITIAL_ADMIN_PASSWORD; do
   case "$value" in replace_with_*) fail "$var ainda tem o valor de exemplo no .env. Troque por uma senha forte." ;; esac
 done
 
-for tool in docker java mvn node npm; do
-  command -v "$tool" >/dev/null 2>&1 || fail "'$tool' não está instalado (precisa de Docker, Java 17+, Maven e Node.js)."
+for tool in docker java node npm curl; do
+  command -v "$tool" >/dev/null 2>&1 || fail "'$tool' não está instalado (precisa de Docker, Java 17+ e Node.js)."
 done
 docker info >/dev/null 2>&1 || fail "o Docker não está em execução. Abra o Docker Desktop e tente de novo."
+curl -fs http://localhost:8080/api/health >/dev/null 2>&1 && fail "o sistema já está rodando (API na porta 8080). Feche a outra janela antes."
 
 echo "==> Banco de dados (MySQL)"
 docker compose up -d mysql
+db_health() { docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq mysql)" 2>/dev/null; }
 echo -n "Aguardando o banco ficar pronto"
 for _ in $(seq 1 60); do
-  [ "$(docker inspect -f '{{.State.Health.Status}}' caixa-central-mysql 2>/dev/null)" = "healthy" ] && break
+  [ "$(db_health)" = "healthy" ] && break
   echo -n "."; sleep 2
 done
 echo
-[ "$(docker inspect -f '{{.State.Health.Status}}' caixa-central-mysql 2>/dev/null)" = "healthy" ] || fail "o banco não ficou saudável. Veja: docker compose logs mysql"
+[ "$(db_health)" = "healthy" ] || fail "o banco não ficou saudável. Veja: docker compose logs mysql"
 
 [ -d node_modules ] || { echo "==> Instalando dependências da tela"; npm install; }
 
 echo "==> API em http://localhost:8080 (log em logs/api.log)"
 mkdir -p logs
-( cd backend && mvn -q spring-boot:run >../logs/api.log 2>&1 ) &
+( cd backend && sh ./mvnw -q spring-boot:run >../logs/api.log 2>&1 ) &
 API_PID=$!
 # O Maven inicia a API em outro processo; encerra a árvore inteira para não deixar a porta 8080 presa.
 kill_tree() {

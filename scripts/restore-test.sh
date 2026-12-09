@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 FILE="${1:-}"
 [ -n "$FILE" ] && [ -f "$FILE" ] || { echo "Uso: $0 <arquivo-de-backup.sql.gz>" >&2; exit 1; }
-CONTAINER=caixa-central-mysql
+CONTAINER="$(docker compose ps -q mysql)"
+[ -n "$CONTAINER" ] || { echo "ERRO: o banco não está rodando. Abra o sistema (scripts/start.sh) antes." >&2; exit 1; }
 TEST_DB=caixa_central_restore_test
 
 run_sql() { docker exec -i "$CONTAINER" sh -c "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -u root $*"; }

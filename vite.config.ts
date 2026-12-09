@@ -12,4 +12,7 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  // A API usa a 8080 (padrão do Lovable) e só aceita chamadas da tela em 5173.
+  // Dentro do editor do Lovable esta porta é ignorada e continua 8080.
+  vite: { server: { port: 5173, strictPort: true } },
 });

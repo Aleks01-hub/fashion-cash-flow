@@ -1,3 +1,6 @@
+# Nome fixo: sem ele o Docker usa o nome da pasta, e rodar de outra pasta criaria um banco vazio.
+name: fashion-cash-flow
+
 services:
   mysql:
     image: mysql:8.4

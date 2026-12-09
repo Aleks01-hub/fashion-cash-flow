@@ -6,10 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEST="${1:-backups}"
-CONTAINER=caixa-central-mysql
 mkdir -p "$DEST"
 
-docker inspect "$CONTAINER" >/dev/null 2>&1 || { echo "ERRO: container $CONTAINER não existe. Rode ./scripts/start.sh antes." >&2; exit 1; }
+CONTAINER="$(docker compose ps -q mysql)"
+[ -n "$CONTAINER" ] || { echo "ERRO: o banco não está rodando. Abra o sistema (scripts/start.sh) antes." >&2; exit 1; }
 FILE="$DEST/caixa_central_$(date +%Y%m%d_%H%M%S).sql.gz"
 
 # A senha vem do ambiente do próprio container, nunca da linha de comando local.

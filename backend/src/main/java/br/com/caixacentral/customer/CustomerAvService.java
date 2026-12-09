@@ -43,7 +43,7 @@ public class CustomerAvService {
         String saleId = sale.saleId().toString();
         List<Map<String, Object>> purchases = list(customer.getPurchasesJson());
         List<Map<String, Object>> payments = list(customer.getPaymentsJson());
-        purchases.removeIf(p -> saleId.equals(String.valueOf(p.get("id"))));
+        purchases.removeIf(p -> saleId.equals(String.valueOf(p.get("id"))) || saleId.equals(String.valueOf(p.get("saleId"))));
         payments.removeIf(p -> saleId.equals(String.valueOf(p.get("saleId"))));
 
         if (sign < 0) {
@@ -83,13 +83,38 @@ public class CustomerAvService {
         customers.save(customer);
     }
 
-    /** Exchange price difference: positive increases what the customer owes, negative reduces it. */
+    /**
+     * Exchange price difference: positive increases what the customer owes, negative reduces it.
+     * Also writes a ficha entry, so the statement the customer reads adds up to the balance.
+     */
     @Transactional
-    public void adjustBalance(UUID customerId, double difference) {
+    public void adjustBalance(UUID customerId, UUID saleId, long saleNumber, double difference) {
         if (customerId == null || difference == 0) return;
         customers.findByIdForUpdate(customerId).ifPresent(customer -> {
             if (!hasAv(customer)) return;
-            customer.setAvBalance(r2(Math.max(0, customer.getAvBalance() + difference)));
+            double balance = r2(Math.max(0, customer.getAvBalance() + difference));
+            double applied = r2(balance - customer.getAvBalance());
+            customer.setAvBalance(balance);
+
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("id", UUID.randomUUID().toString());
+            entry.put("saleId", saleId.toString());
+            entry.put("date", Instant.now().toString());
+            if (applied > 0) {
+                entry.put("items", "Diferença de troca — venda #" + saleNumber);
+                entry.put("price", applied);
+                entry.put("method", AV_METHOD);
+                List<Map<String, Object>> purchases = list(customer.getPurchasesJson());
+                purchases.add(0, entry);
+                customer.setPurchasesJson(write(purchases));
+            } else if (applied < 0) {
+                entry.put("amount", -applied);
+                entry.put("method", "Troca/devolução — venda #" + saleNumber);
+                entry.put("balanceAfter", balance);
+                List<Map<String, Object>> payments = list(customer.getPaymentsJson());
+                payments.add(0, entry);
+                customer.setPaymentsJson(write(payments));
+            }
             customers.save(customer);
         });
     }

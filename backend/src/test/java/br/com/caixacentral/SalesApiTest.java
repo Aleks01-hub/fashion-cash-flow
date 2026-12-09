@@ -132,4 +132,36 @@ class SalesApiTest extends ApiTestSupport {
         assertEquals(5, stock(repl));
         assertEquals(0, customerNow(c).get("avBalance").asDouble(), 0.001);
     }
+
+    @Test
+    void fichaStatementAlwaysAddsUpToTheBalanceAfterReturnsAndExchanges() {
+        String cheap = product("Extrato barato", 100, 5), pricey = product("Extrato caro", 150, 5), c = customer("Cliente extrato");
+        Resp sale = post("/api/sales", sale(c, "Ficha (AV)", 0, item(cheap, 3, 100)));
+        String saleId = sale.body().get("id").asText(), itemId = sale.body().get("items").get(0).get("id").asText();
+
+        assertEquals(201, post("/api/sales/" + saleId + "/exchanges", Map.of("returnedItemId", itemId, "returnedQty", 1)).status());
+        assertEquals(200, customerNow(c).get("avBalance").asDouble(), 0.001);
+        assertEquals(200, statementTotal(c), 0.001, "a devolução precisa aparecer no extrato");
+
+        assertEquals(201, post("/api/sales/" + saleId + "/exchanges", Map.of("returnedItemId", itemId, "returnedQty", 1,
+            "replacement", Map.of("productId", pricey, "color", "Preto", "size", "M", "quantity", 1))).status());
+        assertEquals(250, customerNow(c).get("avBalance").asDouble(), 0.001);
+        assertEquals(250, statementTotal(c), 0.001, "a diferença da troca precisa aparecer no extrato");
+
+        assertEquals(204, delete("/api/sales/" + saleId).status());
+        assertEquals(0, statementTotal(c), 0.001);
+        assertEquals("[]", customerNow(c).get("purchasesJson").asText());
+        assertEquals("[]", customerNow(c).get("paymentsJson").asText());
+    }
+
+    /** What the customer reads on the ficha: everything bought minus everything paid or credited. */
+    private double statementTotal(String customerId) {
+        try {
+            JsonNode customer = customerNow(customerId);
+            double total = 0;
+            for (JsonNode p : mapper.readTree(customer.get("purchasesJson").asText())) total += p.get("price").asDouble();
+            for (JsonNode p : mapper.readTree(customer.get("paymentsJson").asText())) total -= p.get("amount").asDouble();
+            return total;
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
 }

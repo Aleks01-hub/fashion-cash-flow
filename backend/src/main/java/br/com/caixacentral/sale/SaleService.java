@@ -96,7 +96,7 @@ public class SaleService {
         stock.apply(changes);
 
         if (CustomerAvService.AV_METHOD.equals(sale.getPaymentMethod()))
-            for (int i = made.size() - 1; i >= 0; i--) av.adjustBalance(sale.getCustomerId(), -made.get(i).getDifference());
+            for (int i = made.size() - 1; i >= 0; i--) av.adjustBalance(sale.getCustomerId(), sale.getId(), sale.getNumber(), -made.get(i).getDifference());
         av.applySale(finance(sale), -1);
         exchanges.deleteAll(made);
         sales.delete(sale);
@@ -150,7 +150,7 @@ public class SaleService {
         exchange.setDifference(difference);
         exchange.setNotes(request.notes() == null ? "" : request.notes());
         Exchange saved = exchanges.save(exchange);
-        if (CustomerAvService.AV_METHOD.equals(sale.getPaymentMethod())) av.adjustBalance(sale.getCustomerId(), difference);
+        if (CustomerAvService.AV_METHOD.equals(sale.getPaymentMethod())) av.adjustBalance(sale.getCustomerId(), sale.getId(), sale.getNumber(), difference);
         return saved;
     }
 
