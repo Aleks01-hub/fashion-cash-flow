@@ -33,3 +33,8 @@ dist-ssr
 
 # Backend (Maven)
 backend/target/
+
+# Dados e logs locais (contêm dados de clientes)
+backups/
+logs/
+.env

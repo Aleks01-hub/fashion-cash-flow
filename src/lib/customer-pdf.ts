@@ -2,13 +2,19 @@ import type { Customer } from "@/lib/mock-data";
 import { brl, dateOnly, dateTime } from "@/lib/format";
 
 const esc = (value: string) =>
-  value.replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;",
-  } as Record<string, string>)[char] ?? char);
+  value.replace(
+    /[&<>"']/g,
+    (char) =>
+      (
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#039;",
+        }) as Record<string, string>
+      )[char] ?? char,
+  );
 
 export function printCustomerPdf(customer: Customer) {
   const businessName = localStorage.getItem("modah:business-name") || "Caixa Central";
@@ -19,12 +25,16 @@ export function printCustomerPdf(customer: Customer) {
     : "Quitada";
 
   const purchases = customer.purchases.length
-    ? customer.purchases.map((p) => `
+    ? customer.purchases
+        .map(
+          (p) => `
       <div class="purchase">
         <div class="purchase-date">${dateOnly(p.date)}</div>
         <div class="purchase-products">${esc(p.items)}</div>
         <div class="purchase-value">${brl(p.price)}</div>
-      </div>`).join("")
+      </div>`,
+        )
+        .join("")
     : '<p class="empty">Nenhuma compra registrada.</p>';
 
   const html = `<!doctype html>

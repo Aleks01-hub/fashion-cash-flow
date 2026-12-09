@@ -11,7 +11,7 @@ public class Product {
     private String category;
     private double price;
     private int minStock;
-    @Column(columnDefinition="text") private String photo;
+    @Column(columnDefinition="mediumtext") private String photo;
     private String barcode;
     private String unit;
     private double cost;
@@ -23,8 +23,8 @@ public class Product {
     private String location;
     private boolean inactive;
     @Column(columnDefinition="text") private String tagsJson = "[]";
-    @Column(columnDefinition="text") private String variationsJson = "[]";
-    @Column(columnDefinition="text") private String detailsJson;
+    @Column(columnDefinition="mediumtext") private String variationsJson = "[]";
+    @Column(columnDefinition="mediumtext") private String detailsJson;
 
     public UUID getId(){return id;}
     public String getName(){return name;} public void setName(String name){this.name=name;}

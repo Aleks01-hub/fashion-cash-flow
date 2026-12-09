@@ -11,11 +11,20 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NewCustomerDialog } from "@/components/desktop/NewCustomerDialog";
+import { LedgerPurchaseForm } from "@/components/LedgerPurchaseForm";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatusBadge } from "@/components/StatusBadge";
 import { customerStatus, useStore } from "@/lib/store";
-import type { Customer, Size } from "@/lib/mock-data";
-import { brl, dateOnly, dateTime } from "@/lib/format";
+import type { Customer } from "@/lib/mock-data";
+import { brl, dateOnly, dateTime, parseMoney } from "@/lib/format";
+import { whatsAppNumber } from "@/lib/settings";
 import { printCustomerPdf } from "@/lib/customer-pdf";
 
 const FILTERS = [
@@ -27,7 +36,7 @@ const FILTERS = [
 const METHODS = ["Pix", "Dinheiro", "Cartão Débito", "Cartão Crédito"];
 
 export function CustomersScreen() {
-  const { customers, addCustomer } = useStore();
+  const { customers } = useStore();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -76,19 +85,10 @@ export function CustomersScreen() {
         ))}
       </div>
 
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogTrigger asChild>
-          <Button size="lg" className="w-full">
-            <Plus className="h-4 w-4" /> Cadastrar Novo Cliente
-          </Button>
-        </DialogTrigger>
-        <NewCustomerDialog
-          onSave={(c) => {
-            addCustomer(c);
-            setNewOpen(false);
-          }}
-        />
-      </Dialog>
+      <Button size="lg" className="w-full" onClick={() => setNewOpen(true)}>
+        <Plus className="h-4 w-4" /> Cadastrar Novo Cliente
+      </Button>
+      <NewCustomerDialog open={newOpen} onOpenChange={setNewOpen} />
 
       <div className="space-y-3">
         {list.map((c) => {
@@ -102,11 +102,10 @@ export function CustomersScreen() {
               <div className="min-w-0">
                 <p className="truncate font-semibold">{c.name}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {c.cpf} · {c.whatsapp}
+                  {[c.cpf, c.whatsapp].filter(Boolean).join(" · ")}
                 </p>
                 <p className="mt-1 text-sm">
-                  Saldo devedor:{" "}
-                  <span className="font-semibold">{brl(c.av?.balance ?? 0)}</span>
+                  Saldo devedor: <span className="font-semibold">{brl(c.av?.balance ?? 0)}</span>
                 </p>
               </div>
               <StatusBadge tone={st === "atraso" ? "danger" : "success"}>
@@ -115,71 +114,28 @@ export function CustomersScreen() {
             </button>
           );
         })}
-        {list.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma ficha encontrada.</p>}
+        {list.length === 0 && (
+          <p className="text-sm text-muted-foreground">Nenhuma ficha encontrada.</p>
+        )}
       </div>
     </div>
   );
 }
 
-function NewCustomerDialog({
-  onSave,
-}: {
-  onSave: (c: Omit<Customer, "id" | "payments" | "purchases">) => void;
-}) {
-  const [form, setForm] = useState({
-    name: "",
-    whatsapp: "",
-    cpf: "",
-    address: "",
-    preferredSize: "M" as Size,
-  });
-  return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>Cadastrar Novo Cliente</DialogTitle>
-      </DialogHeader>
-      <div className="space-y-3">
-        {(
-          [
-            ["name", "Nome"],
-            ["whatsapp", "WhatsApp"],
-            ["cpf", "CPF"],
-            ["address", "Endereço"],
-            ["preferredSize", "Tamanho preferido"],
-          ] as const
-        ).map(([key, label]) => (
-          <div key={key} className="space-y-1">
-            <Label>{label}</Label>
-            <Input
-              value={form[key]}
-              onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-            />
-          </div>
-        ))}
-      </div>
-      <DialogFooter>
-        <Button disabled={!form.name} onClick={() => onSave({ ...form, birthDate: "", av: null })}>
-          Salvar ficha
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  );
-}
-
 export function CustomerDetail({ customer, onBack }: { customer: Customer; onBack: () => void }) {
-  const { registerAv, updateCustomer, setAvPlan } = useStore();
+  const { addLedgerPayment, setAvPlan } = useStore();
   const st = customerStatus(customer);
   const [payOpen, setPayOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState(METHODS[0]!);
-  const [edit, setEdit] = useState(customer);
   const [planOpen, setPlanOpen] = useState(false);
   const [planInstallments, setPlanInstallments] = useState(customer.av?.plan?.installments ?? 1);
 
   const balance = customer.av?.balance ?? 0;
   const plan = customer.av?.plan;
-  const planAmount = plan && plan.installments > 1 ? balance / (plan.remainingInstallments ?? plan.installments) : 0;
+  const planAmount =
+    plan && plan.installments > 1 ? balance / (plan.remainingInstallments ?? plan.installments) : 0;
   const suggestions = [2, 3, 4, 6, 12].filter((n) => balance > 0 && balance / n >= 20);
 
   const exportText = useMemo(() => {
@@ -192,19 +148,26 @@ export function CustomerDetail({ customer, onBack }: { customer: Customer; onBac
       `Tamanho preferido: ${customer.preferredSize}`,
       `Situação: ${status}`,
       `Saldo devedor: ${brl(balance)}`,
-      customer.av ? `Vencimento: ${dateOnly(customer.av.dueDate)}` : "",
-      plan?.installments && plan.installments > 1 ? `Parcelamento: ${plan.installments}x de ${brl(planAmount)}` : "",
+      customer.av?.dueDate ? `Vencimento: ${dateOnly(customer.av.dueDate)}` : "",
+      plan?.installments && plan.installments > 1
+        ? `Parcelamento: ${plan.installments}x de ${brl(planAmount)}`
+        : "",
       "",
       "HISTÓRICO DE COMPRAS",
-      ...customer.purchases.map((p) => `- ${p.items} | ${brl(p.price)} | ${dateTime(p.date)} | ${p.method}`),
+      ...customer.purchases.map(
+        (p) => `- ${p.items} | ${brl(p.price)} | ${dateTime(p.date)} | ${p.method}`,
+      ),
       "",
       "PAGAMENTOS / ABATIMENTOS",
-      ...customer.payments.map((p) => `- ${brl(p.amount)} | ${p.method} | ${dateTime(p.date)} | Saldo após: ${brl(p.balanceAfter)}`),
+      ...customer.payments.map(
+        (p) =>
+          `- ${brl(p.amount)} | ${p.method} | ${dateTime(p.date)} | Saldo após: ${brl(p.balanceAfter)}`,
+      ),
     ].filter(Boolean);
     return lines.join("\n");
   }, [customer, st, balance, plan, planAmount]);
 
-  const whatsappShare = `https://wa.me/${customer.whatsapp}?text=${encodeURIComponent(exportText)}`;
+  const whatsappShare = `https://wa.me/${whatsAppNumber(customer.whatsapp)}?text=${encodeURIComponent(exportText)}`;
 
   return (
     <div className="space-y-4 px-4 pb-28 pt-4">
@@ -215,8 +178,10 @@ export function CustomerDetail({ customer, onBack }: { customer: Customer; onBac
       <div className="card-elevated rounded-2xl p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold">{customer.name}</h1>
-            <p className="text-xs text-muted-foreground">Tamanho preferido: {customer.preferredSize}</p>
+            <h1 className="break-words text-lg font-bold">{customer.name}</h1>
+            <p className="text-xs text-muted-foreground">
+              Tamanho preferido: {customer.preferredSize}
+            </p>
           </div>
           <StatusBadge tone={st === "atraso" ? "danger" : "success"}>
             {st === "atraso" ? "Ficha Em Atraso" : "Ficha Em Dia"}
@@ -239,60 +204,17 @@ export function CustomerDetail({ customer, onBack }: { customer: Customer; onBac
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">CPF</dt>
-            <dd>{customer.cpf}</dd>
+            <dd>{customer.cpf || "—"}</dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">Endereço</dt>
             <dd className="text-right">{customer.address}</dd>
           </div>
         </dl>
-        <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogTrigger asChild>
-            <Button variant="outline" className="mt-3 w-full">
-              <Pencil className="h-4 w-4" /> Editar Dados
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Editar dados cadastrais</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-3">
-              {(
-                [
-                  ["name", "Nome"],
-                  ["whatsapp", "WhatsApp"],
-                  ["cpf", "CPF"],
-                  ["address", "Endereço"],
-                  ["preferredSize", "Tamanho preferido"],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="space-y-1">
-                  <Label>{label}</Label>
-                  <Input
-                    value={String(edit[key])}
-                    onChange={(e) => setEdit({ ...edit, [key]: e.target.value } as Customer)}
-                  />
-                </div>
-              ))}
-            </div>
-            <DialogFooter>
-              <Button
-                onClick={() => {
-                  updateCustomer(customer.id, {
-                    name: edit.name,
-                    whatsapp: edit.whatsapp,
-                    cpf: edit.cpf,
-                    address: edit.address,
-                    preferredSize: edit.preferredSize,
-                  });
-                  setEditOpen(false);
-                }}
-              >
-                Salvar
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <Button variant="outline" className="mt-3 w-full" onClick={() => setEditOpen(true)}>
+          <Pencil className="h-4 w-4" /> Editar Dados
+        </Button>
+        <NewCustomerDialog open={editOpen} onOpenChange={setEditOpen} customer={customer} />
       </div>
 
       {st === "atraso" && (
@@ -314,33 +236,89 @@ export function CustomerDetail({ customer, onBack }: { customer: Customer; onBac
           </div>
           <div className="rounded-xl bg-muted p-3">
             <p className="text-[11px] text-muted-foreground">Saldo devedor</p>
-            <p className={`text-sm font-bold ${st === "atraso" ? "text-danger" : "text-foreground"}`}>
+            <p
+              className={`text-sm font-bold ${st === "atraso" ? "text-danger" : "text-foreground"}`}
+            >
               {brl(customer.av?.balance ?? 0)}
             </p>
           </div>
           <div className="rounded-xl bg-muted p-3">
             <p className="text-[11px] text-muted-foreground">Vencimento</p>
-            <p className="text-sm font-bold">{customer.av ? dateOnly(customer.av.dueDate) : "—"}</p>
+            <p className="text-sm font-bold">
+              {customer.av?.dueDate ? dateOnly(customer.av.dueDate) : "—"}
+            </p>
           </div>
         </div>
         <div className="mb-3 rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm">
-          <div className="flex items-center justify-between gap-2"><b>{plan?.installments && plan.installments > 1 ? `${plan.remainingInstallments ?? plan.installments}x de ${brl(planAmount)}` : "1x — pagamento livre"}</b><Button size="sm" variant="outline" onClick={() => setPlanOpen(true)}>Dividir / alterar</Button></div>
-          <p className="mt-1 text-xs text-muted-foreground">Novas compras entram na mesma conta e recalculam a sugestão.</p>
+          <div className="flex items-center justify-between gap-2">
+            <b>
+              {plan?.installments && plan.installments > 1
+                ? `${plan.remainingInstallments ?? plan.installments}x de ${brl(planAmount)}`
+                : "1x — pagamento livre"}
+            </b>
+            <Button size="sm" variant="outline" onClick={() => setPlanOpen(true)}>
+              Dividir / alterar
+            </Button>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Novas compras entram na mesma conta e recalculam a sugestão.
+          </p>
         </div>
         <Dialog open={planOpen} onOpenChange={setPlanOpen}>
           <DialogContent>
-            <DialogHeader><DialogTitle>Dividir a conta</DialogTitle></DialogHeader>
+            <DialogHeader>
+              <DialogTitle>Dividir a conta</DialogTitle>
+            </DialogHeader>
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">Saldo atual: <b>{brl(balance)}</b></p>
-              <div className="grid grid-cols-2 gap-2">{[1, ...suggestions].map((n) => <button key={n} onClick={() => setPlanInstallments(n)} className={`rounded-xl border p-3 text-left ${planInstallments === n ? "border-primary bg-primary/10" : ""}`}><b>{n}x</b><span className="block text-xs text-muted-foreground">{n === 1 ? "Pagamento livre" : brl(balance / n) + " por parcela"}</span></button>)}</div>
-              <div><Label>Parcelas</Label><Input type="number" min="1" max="24" value={planInstallments} onChange={e => setPlanInstallments(Math.max(1, Math.min(24, Number(e.target.value) || 1)))} /></div>
+              <p className="text-sm text-muted-foreground">
+                Saldo atual: <b>{brl(balance)}</b>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[1, ...suggestions].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setPlanInstallments(n)}
+                    className={`rounded-xl border p-3 text-left ${planInstallments === n ? "border-primary bg-primary/10" : ""}`}
+                  >
+                    <b>{n}x</b>
+                    <span className="block text-xs text-muted-foreground">
+                      {n === 1 ? "Pagamento livre" : brl(balance / n) + " por parcela"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div>
+                <Label>Parcelas</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="24"
+                  value={planInstallments}
+                  onChange={(e) =>
+                    setPlanInstallments(Math.max(1, Math.min(24, Number(e.target.value) || 1)))
+                  }
+                />
+              </div>
             </div>
-            <DialogFooter><Button onClick={() => { setAvPlan(customer.id, planInstallments); setPlanOpen(false); }}>Salvar divisão</Button></DialogFooter>
+            <DialogFooter>
+              <Button
+                onClick={() => {
+                  setAvPlan(customer.id, planInstallments);
+                  setPlanOpen(false);
+                }}
+              >
+                Salvar divisão
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
         <Dialog open={payOpen} onOpenChange={setPayOpen}>
           <DialogTrigger asChild>
-            <Button size="lg" className="mt-3 w-full" disabled={!customer.av || customer.av.balance <= 0}>
+            <Button
+              size="lg"
+              className="mt-3 w-full"
+              disabled={!customer.av || customer.av.balance <= 0}
+            >
               Registrar Abatimento/Pagamento
             </Button>
           </DialogTrigger>
@@ -377,15 +355,9 @@ export function CustomerDetail({ customer, onBack }: { customer: Customer; onBac
             <DialogFooter>
               <Button
                 onClick={() => {
-                  const value = Number(amount.replace(".", "").replace(",", "."));
-                  if (!value) return;
-                  registerAv({
-                    type: "abate_av",
-                    cliente: customer.name,
-                    customerId: customer.id,
-                    valor: value,
-                    forma_pagamento: method,
-                  });
+                  const value = parseMoney(amount);
+                  if (value <= 0) return;
+                  addLedgerPayment(customer.id, value, method);
                   setAmount("");
                   setPayOpen(false);
                 }}
@@ -398,15 +370,24 @@ export function CustomerDetail({ customer, onBack }: { customer: Customer; onBac
       </div>
 
       <section className="card-elevated rounded-2xl p-4">
+        <LedgerPurchaseForm customerId={customer.id} />
+      </section>
+
+      <section className="card-elevated rounded-2xl p-4">
         <h2 className="mb-2 font-bold">Histórico de Pagamentos do AV</h2>
         <div className="space-y-2">
           {customer.payments.length === 0 && (
             <p className="text-sm text-muted-foreground">Nenhum abatimento registrado.</p>
           )}
           {customer.payments.map((p) => (
-            <div key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-muted p-3 text-sm">
+            <div
+              key={p.id}
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-muted p-3 text-sm"
+            >
               <div className="min-w-0">
-                <p className="font-medium">{brl(p.amount)} · {p.method}</p>
+                <p className="font-medium">
+                  {brl(p.amount)} · {p.method}
+                </p>
                 <p className="text-xs text-muted-foreground">{dateTime(p.date)}</p>
               </div>
               <p className="text-right text-xs text-muted-foreground">

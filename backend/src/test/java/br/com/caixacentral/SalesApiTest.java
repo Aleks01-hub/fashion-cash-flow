@@ -37,6 +37,15 @@ class SalesApiTest extends ApiTestSupport {
     }
 
     @Test
+    void moneyIsStoredInWholeCents() {
+        String p = product("Soma quebrada", 134.05, 3);
+        Resp created = post("/api/sales", sale(null, "Pix", 134.05 + 159.9, item(p, 1, 134.05 + 159.9)));
+        assertEquals(201, created.status());
+        assertEquals("293.95", created.body().get("total").asText());
+        assertEquals("293.95", created.body().get("items").get(0).get("total").asText());
+    }
+
+    @Test
     void insufficientStockRejectsWholeSaleWithReadableMessage() {
         String a = product("Peça A", 50, 5), b = product("Peça B", 50, 1);
         int salesBefore = get("/api/sales").body().size();
@@ -96,7 +105,7 @@ class SalesApiTest extends ApiTestSupport {
         String p = product("Cancelamento", 100, 4), c = customer("Cliente cancelamento");
         String id = post("/api/sales", sale(c, "Ficha (AV)", 0, item(p, 3, 100))).body().get("id").asText();
         assertEquals(1, stock(p));
-        assertEquals(204, delete("/api/sales/" + id).status());
+        assertEquals(200, delete("/api/sales/" + id).status());
         assertEquals(4, stock(p));
         JsonNode customer = customerNow(c);
         assertEquals(0, customer.get("avBalance").asDouble(), 0.001);
@@ -127,9 +136,41 @@ class SalesApiTest extends ApiTestSupport {
         assertEquals(409, put("/api/sales/" + saleId, sale(c, "Ficha (AV)", 0, item(old, 2, 100))).status(), "venda com troca não pode ser editada");
 
         // Cancelling undoes the sale and the exchange together: the stock goes back to what it was before the sale.
-        assertEquals(204, delete("/api/sales/" + saleId).status());
+        assertEquals(200, delete("/api/sales/" + saleId).status());
         assertEquals(5, stock(old));
         assertEquals(5, stock(repl));
         assertEquals(0, customerNow(c).get("avBalance").asDouble(), 0.001);
+    }
+
+    @Test
+    void fichaStatementAlwaysAddsUpToTheBalanceAfterReturnsAndExchanges() {
+        String cheap = product("Extrato barato", 100, 5), pricey = product("Extrato caro", 150, 5), c = customer("Cliente extrato");
+        Resp sale = post("/api/sales", sale(c, "Ficha (AV)", 0, item(cheap, 3, 100)));
+        String saleId = sale.body().get("id").asText(), itemId = sale.body().get("items").get(0).get("id").asText();
+
+        assertEquals(201, post("/api/sales/" + saleId + "/exchanges", Map.of("returnedItemId", itemId, "returnedQty", 1)).status());
+        assertEquals(200, customerNow(c).get("avBalance").asDouble(), 0.001);
+        assertEquals(200, statementTotal(c), 0.001, "a devolução precisa aparecer no extrato");
+
+        assertEquals(201, post("/api/sales/" + saleId + "/exchanges", Map.of("returnedItemId", itemId, "returnedQty", 1,
+            "replacement", Map.of("productId", pricey, "color", "Preto", "size", "M", "quantity", 1))).status());
+        assertEquals(250, customerNow(c).get("avBalance").asDouble(), 0.001);
+        assertEquals(250, statementTotal(c), 0.001, "a diferença da troca precisa aparecer no extrato");
+
+        assertEquals(200, delete("/api/sales/" + saleId).status());
+        assertEquals(0, statementTotal(c), 0.001);
+        assertEquals("[]", customerNow(c).get("purchasesJson").asText());
+        assertEquals("[]", customerNow(c).get("paymentsJson").asText());
+    }
+
+    /** What the customer reads on the ficha: everything bought minus everything paid or credited. */
+    private double statementTotal(String customerId) {
+        try {
+            JsonNode customer = customerNow(customerId);
+            double total = 0;
+            for (JsonNode p : mapper.readTree(customer.get("purchasesJson").asText())) total += p.get("price").asDouble();
+            for (JsonNode p : mapper.readTree(customer.get("paymentsJson").asText())) total -= p.get("amount").asDouble();
+            return total;
+        } catch (Exception e) { throw new RuntimeException(e); }
     }
 }

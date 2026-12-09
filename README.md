@@ -1,45 +1,60 @@
-# Fashion Cash Flow — Caixa Central
+# Caixa Central
 
-Sistema de gestão e PDV para lojas de moda, com foco em vendas, fichas/contas a receber, estoque por variação, clientes, agenda comercial, compras e relatórios.
+Sistema de gestão e venda para loja de moda: vendas, fichas (AV), estoque por cor e tamanho, reservas e condicionais, caixa, compras, agenda e relatórios. Funciona no computador do caixa e nos celulares conectados ao mesmo Wi-Fi.
 
-## Módulos
+## Como usar neste computador
 
-- **Dashboard:** indicadores, rankings, formas de pagamento, evolução das vendas, vencimentos clicáveis e alertas.
-- **Clientes:** ficha completa, histórico financeiro, data de nascimento, tamanho, endereço, total comprado e última compra.
-- **Vendas:** nova venda, edição completa de itens, desconto, pagamento, ficha (AV), cancelamento e trocas/devoluções vinculadas à venda.
-- **Produtos:** cadastro, foto, código de barras, custo, margem, preço, atacado, fornecedor, grade por cor/tamanho e estoque.
-- **Gestão:** caixa, estoque, histórico de movimentações, compras, fornecedores, relatórios e agenda.
-- **Perfil e Configurações:** perfil do operador, equipe/perfis, loja atual, prazo padrão de ficha, notificações, aparência, backup local e restauração.
+Precisa de: Docker Desktop, Java 17+, Node.js 22+ e, no Windows, o Git for Windows.
 
-## Persistência atual
+1. Copie `.env.example` para `.env` e troque **todas** as senhas de exemplo por senhas fortes e diferentes. O `.env` não vai para o Git.
+2. Abra o Docker Desktop e dê dois cliques em `iniciar.cmd` (no Mac/Linux, `./scripts/start.sh`).
+3. Quando aparecer "Sistema pronto", abra `http://localhost:5173` e entre com o login `admin` e a senha de `INITIAL_ADMIN_PASSWORD`.
+4. Deixe a janela preta aberta enquanto a loja estiver usando o sistema.
 
-O frontend continua operando localmente para o MVP, usando `localStorage` para manter dados de produtos, clientes, vendas, trocas, estoque, compras, agenda, perfil e configurações.
+O sistema começa **vazio**. Cadastre os produtos, os clientes e, em Configurações, os dados da loja e um usuário para cada pessoa da equipe.
 
-## Backend
+### No celular
 
-A base de uma API em **Java + Spring Boot + PostgreSQL** está em `/backend`. O frontend ainda não foi migrado para consumir a API; a próxima etapa é substituir a persistência local por endpoints autenticados e centralizados.
+A janela mostra o endereço, por exemplo `No celular (mesmo Wi-Fi): http://192.168.0.10:5173`. Abra esse endereço no navegador do celular e, se quiser um ícone, use "Adicionar à tela inicial".
 
-## Desenvolvimento
+- Na primeira vez, o Windows pergunta se o **Node.js** pode usar a rede. Permita em **redes privadas**.
+- Se o endereço mudar de um dia para o outro, reserve um IP fixo para o computador no roteador.
+- Funciona só dentro da loja. A conexão não é criptografada (HTTP): use um Wi-Fi com senha, não o aberto para clientes, e não abra a porta no roteador para a internet.
 
-```bash
-npm install
-npm run dev
-```
+### Primeiros passos para quem usava caderno
 
-Backend:
+Em **Clientes**, cadastre a pessoa, abra a ficha e use **Lançar valor na ficha** para trazer o saldo antigo sem mexer no estoque.
 
-```bash
-docker compose up -d
-cd backend
-mvn spring-boot:run
-```
+## O que há em cada parte
 
-Endpoint de saúde:
+- **Painel:** vendas, recebido, total em fichas, gráficos, vencimentos e cobrança por WhatsApp.
+- **Clientes:** ficha com histórico, abatimentos, parcelamento e PDF.
+- **Vendas:** nova venda, edição, troca, devolução e cancelamento (com aviso do valor a devolver).
+- **Produtos:** cadastro com foto, custo, margem e grade de cor e tamanho.
+- **Gestão:** caixa (abertura, sangria, suprimento e fechamento), reservas, estoque, movimentações, compras, fornecedores, relatórios e agenda.
+- **Configurações:** sua senha, usuários e permissões, dados da loja e mensagens.
 
-```
-GET http://localhost:8080/api/health
-```
+Quem tem a tela de Gestão alterna para a tela de venda pelo ícone de carrinho no topo.
 
-## Observação
+## Onde ficam os dados
 
-O projeto está estruturado como um MVP funcional de gestão comercial. Para produção, a autenticação, autorização, auditoria e persistência centralizada devem ser ligadas ao backend.
+No banco MySQL deste computador (volume do Docker). Os celulares e o computador veem a mesma informação, atualizada a cada poucos segundos. **Nunca** rode `docker compose down -v`: isso apaga o banco.
+
+## Backup
+
+- Com o sistema aberto, uma cópia é feita ao iniciar e a cada 4 horas em `backups/` (as 90 mais recentes são mantidas).
+- Copie essa pasta de tempos em tempos para um pendrive ou para a nuvem: se o computador quebrar, é ela que salva a loja. Os arquivos têm dados de clientes.
+- `./scripts/backup-mysql.sh` faz uma cópia na hora.
+- `./scripts/restore-test.sh backups/<arquivo>` restaura em um banco separado e mostra as contagens, sem tocar no banco real.
+
+## Esqueceu a senha
+
+- Vendedor: o administrador cria outra em Configurações → Usuários.
+- Administrador: no `.env`, acrescente `RESET_ADMIN_PASSWORD=nova_senha`, reinicie, entre e apague a linha.
+
+## Para quem for mexer no código
+
+- Tela: React + TanStack Start (`src/`). `npm run dev` para desenvolver, `npm run lint`, `npm test`, `npm run build`.
+- API: Java 17 + Spring Boot (`backend/`). `cd backend && ./mvnw test` usa banco em memória.
+- A tela chama a API pelo próprio endereço (`/api`); a API e o MySQL escutam só neste computador.
+- Pendente para uso fora da loja: HTTPS e migrações versionadas do banco (Flyway).

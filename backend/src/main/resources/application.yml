@@ -2,7 +2,7 @@ spring:
   application:
     name: caixa-central-api
   datasource:
-    url: ${DATABASE_URL:jdbc:mysql://localhost:3306/caixa_central?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    url: ${DATABASE_URL:jdbc:mysql://localhost:${MYSQL_PORT:3306}/caixa_central?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
     username: ${DATABASE_USER:caixa}
     password: ${DATABASE_PASSWORD:caixa_dev_change_me}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -16,3 +16,5 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # Só este computador fala direto com a API; os celulares passam pelo endereço da tela.
+  address: ${SERVER_ADDRESS:127.0.0.1}

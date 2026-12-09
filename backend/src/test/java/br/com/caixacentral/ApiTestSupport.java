@@ -2,6 +2,8 @@ package br.com.caixacentral;
 
 import br.com.caixacentral.auth.AppUser;
 import br.com.caixacentral.auth.AppUserRepository;
+import br.com.caixacentral.auth.UserSession;
+import br.com.caixacentral.auth.UserSessionRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -23,6 +25,7 @@ public abstract class ApiTestSupport {
     @Value("${local.server.port}") protected int port;
     @Autowired protected ObjectMapper mapper;
     @Autowired private AppUserRepository users;
+    @Autowired private UserSessionRepository sessions;
     private final HttpClient http = HttpClient.newHttpClient();
     protected String token;
 
@@ -30,10 +33,11 @@ public abstract class ApiTestSupport {
     void authenticate() {
         AppUser user = users.findByLoginIgnoreCase("tester").orElseGet(() -> {
             AppUser u = new AppUser();
-            u.setLogin("tester"); u.setName("Tester"); u.setPasswordHash("x"); u.setSessionToken("test-token");
+            u.setLogin("tester"); u.setName("Tester"); u.setPasswordHash("x");
             return users.save(u);
         });
-        token = user.getSessionToken();
+        token = "test-token";
+        if (!sessions.existsById(token)) sessions.save(new UserSession(token, user.getId()));
     }
 
     protected Resp call(String method, String path, Object body, String bearer) {

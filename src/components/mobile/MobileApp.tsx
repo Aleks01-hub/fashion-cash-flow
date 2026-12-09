@@ -16,7 +16,9 @@ const TABS = [
 
 export function MobileApp() {
   const { can, user } = useAuth();
-  const allowedTabs = TABS.filter((t) => t.id === "vender" || can((t.id === "fichas" ? "clientes" : t.id) as Permission));
+  const allowedTabs = TABS.filter(
+    (t) => t.id === "vender" || can((t.id === "fichas" ? "clientes" : t.id) as Permission),
+  );
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("vender");
 
   return (

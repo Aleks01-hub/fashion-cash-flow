@@ -23,6 +23,8 @@ public class Sale {
     private double amountPaid;
     private double changeAmount;
     private LocalDate dueDate;
+    /** How the down payment of a ficha sale was paid; the cash drawer needs to know. */
+    private String entryMethod;
     @Column(columnDefinition="text") private String notes;
     @OneToMany(mappedBy="sale",cascade=CascadeType.ALL,orphanRemoval=true)
     private List<SaleItem> items=new ArrayList<>();
@@ -42,6 +44,7 @@ public class Sale {
     public double getChange(){return changeAmount;} public void setChange(double value){this.changeAmount=value;}
     public LocalDate getDueDate(){return dueDate;} public void setDueDate(LocalDate dueDate){this.dueDate=dueDate;}
     public String getNotes(){return notes;} public void setNotes(String notes){this.notes=notes;}
+    public String getEntryMethod(){return entryMethod;} public void setEntryMethod(String entryMethod){this.entryMethod=entryMethod;}
     public List<SaleItem> getItems(){return items;}
     public void setItems(List<SaleItem> items){this.items.clear();if(items!=null){items.forEach(i->i.setSale(this));this.items.addAll(items);}}
 }

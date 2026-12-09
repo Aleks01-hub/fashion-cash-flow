@@ -1,21 +1,35 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { ProductPhoto } from "@/components/ProductPhoto";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useStore } from "@/lib/store";
 import { brl } from "@/lib/format";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { heldByVariation, variationId } from "@/lib/reservations";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const SIZES = ["PP", "P", "M", "G", "GG", "36", "38", "40", "42", "44", "46", "48"];
 const STATUS = [
   { id: "all", label: "Todos" },
   { id: "estoque", label: "Em Estoque" },
   { id: "reservado", label: "Reservado" },
-  { id: "bag", label: "Na Bag" },
+  { id: "bag", label: "Em condicional" },
 ] as const;
 
 export function StockScreen() {
-  const { products } = useStore();
+  const { products, reservations } = useStore();
+  const held = useMemo(() => heldByVariation(reservations), [reservations]);
+  const holding = useCallback(
+    (productId: string, v: { color: string; size: string }) =>
+      held.get(variationId(productId, v.color, v.size)) ?? { reserved: 0, inBag: 0 },
+    [held],
+  );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todas");
   const [size, setSize] = useState("Todos");
@@ -41,16 +55,33 @@ export function StockScreen() {
         const matchSt =
           status === "all" ||
           p.variations.some((v) =>
-            status === "estoque" ? v.qty > 0 : status === "reservado" ? v.reserved > 0 : v.inBag > 0,
+            status === "estoque"
+              ? v.qty > 0
+              : status === "reservado"
+                ? holding(p.id, v).reserved > 0
+                : holding(p.id, v).inBag > 0,
           );
         return matchQ && matchC && matchS && matchSt;
       }),
-    [products, query, category, size, status],
+    [products, holding, query, category, size, status],
   );
 
   return (
     <div className="space-y-4 px-4 pb-28 pt-4">
-      <div className="flex items-center justify-between gap-3"><div><h1 className="text-xl font-bold">Estoque</h1><p className="text-xs text-muted-foreground">Consulta rápida por produto, cor e tamanho.</p></div><div className="rounded-xl bg-muted px-3 py-2 text-right"><p className="text-[10px] text-muted-foreground">Unidades</p><p className="text-sm font-bold">{products.reduce((n, p) => n + p.variations.reduce((m, v) => m + v.qty, 0), 0)}</p></div></div>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold">Estoque</h1>
+          <p className="text-xs text-muted-foreground">
+            Consulta rápida por produto, cor e tamanho.
+          </p>
+        </div>
+        <div className="rounded-xl bg-muted px-3 py-2 text-right">
+          <p className="text-[10px] text-muted-foreground">Unidades</p>
+          <p className="text-sm font-bold">
+            {products.reduce((n, p) => n + p.variations.reduce((m, v) => m + v.qty, 0), 0)}
+          </p>
+        </div>
+      </div>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -61,7 +92,23 @@ export function StockScreen() {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-2"><div className="rounded-xl border border-border p-3"><p className="text-[11px] text-muted-foreground">Variações</p><p className="font-bold">{products.reduce((n, p) => n + p.variations.length, 0)}</p></div><div className="rounded-xl border border-warning/30 bg-warning/5 p-3"><p className="text-[11px] text-muted-foreground">No mínimo</p><p className="font-bold">{products.reduce((n, p) => n + p.variations.filter((v) => v.qty <= p.minStock).length, 0)}</p></div></div>\n\n      <Chips items={categories} value={category} onChange={setCategory} />
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-xl border border-border p-3">
+          <p className="text-[11px] text-muted-foreground">Variações</p>
+          <p className="font-bold">{products.reduce((n, p) => n + p.variations.length, 0)}</p>
+        </div>
+        <div className="rounded-xl border border-warning/30 bg-warning/5 p-3">
+          <p className="text-[11px] text-muted-foreground">No mínimo</p>
+          <p className="font-bold">
+            {products.reduce(
+              (n, p) => n + p.variations.filter((v) => v.qty <= p.minStock).length,
+              0,
+            )}
+          </p>
+        </div>
+      </div>
+
+      <Chips items={categories} value={category} onChange={setCategory} />
       <Chips items={["Todos", ...SIZES]} value={size} onChange={setSize} />
       <Chips
         items={STATUS.map((s) => s.label)}
@@ -71,29 +118,40 @@ export function StockScreen() {
 
       <div className="space-y-4">
         {list.map((p) => (
-          <button type="button" key={p.id} onClick={() => setSelectedProduct(p)} className="card-elevated block w-full overflow-hidden rounded-2xl text-left transition-transform active:scale-[0.99]">
+          <button
+            type="button"
+            key={p.id}
+            onClick={() => setSelectedProduct(p)}
+            className="card-elevated block w-full overflow-hidden rounded-2xl text-left transition-transform active:scale-[0.99]"
+          >
             <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-3">
-              <img src={p.photo} alt={p.name} loading="lazy" className="h-full w-24 object-cover" />
+              <ProductPhoto src={p.photo} alt={p.name} className="h-full min-h-24 w-24" />
               <div className="min-w-0 py-3 pr-3">
-                <p className="truncate font-semibold">{p.name}</p>
+                <p className="line-clamp-2 font-semibold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">{p.category}</p>
                 <p className="mt-1 font-bold text-primary">{brl(p.price)}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 p-3 pt-0">
               {p.variations.map((v) => {
-                const tone = v.qty === 0 ? "danger" : v.inBag > 0 ? "warning" : v.reserved > 0 ? "warning" : "success";
+                const { reserved, inBag } = holding(p.id, v);
+                const tone =
+                  v.qty === 0 ? "danger" : inBag > 0 || reserved > 0 ? "warning" : "success";
                 return (
                   <div key={v.color + v.size} className="rounded-xl border border-border p-2">
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-xs font-medium">
                         {v.color} · {v.size}
                       </p>
-                      <StatusBadge tone={tone}>{v.qty === 0 ? "Esgotado" : `${v.qty} un`}</StatusBadge>
+                      <StatusBadge tone={tone}>
+                        {v.qty === 0 ? "Esgotado" : `${v.qty} un`}
+                      </StatusBadge>
                     </div>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Reservado {v.reserved} · Bag {v.inBag}
-                    </p>
+                    {(reserved > 0 || inBag > 0) && (
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Reservado {reserved} · Condicional {inBag}
+                      </p>
+                    )}
                   </div>
                 );
               })}
@@ -107,20 +165,39 @@ export function StockScreen() {
           {selectedProduct && (
             <>
               <div className="relative">
-                <img src={selectedProduct.photo} alt={selectedProduct.name} className="h-56 w-full object-cover" />
-                <button type="button" onClick={() => setSelectedProduct(null)} className="absolute right-3 top-3 rounded-full bg-background/90 p-2 shadow" aria-label="Fechar detalhes">
+                <ProductPhoto
+                  src={selectedProduct.photo}
+                  alt={selectedProduct.name}
+                  className="h-56 w-full"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSelectedProduct(null)}
+                  className="absolute right-3 top-3 rounded-full bg-background/90 p-2 shadow"
+                  aria-label="Fechar detalhes"
+                >
                   <X className="h-4 w-4" />
                 </button>
               </div>
               <div className="space-y-5 p-5">
                 <DialogHeader className="text-left">
                   <DialogTitle className="text-xl">{selectedProduct.name}</DialogTitle>
-                  <DialogDescription>{selectedProduct.category} · {selectedProduct.tags.join(" · ")}</DialogDescription>
+                  <DialogDescription>
+                    {selectedProduct.category} · {selectedProduct.tags.join(" · ")}
+                  </DialogDescription>
                 </DialogHeader>
 
                 <div className="flex items-end justify-between gap-3">
-                  <div><p className="text-xs text-muted-foreground">Preço de venda</p><p className="text-2xl font-bold text-primary">{brl(selectedProduct.price)}</p></div>
-                  <div className="rounded-xl bg-muted px-3 py-2 text-right"><p className="text-[10px] text-muted-foreground">Estoque total</p><p className="font-bold">{selectedProduct.variations.reduce((n, v) => n + v.qty, 0)} un</p></div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Preço de venda</p>
+                    <p className="text-2xl font-bold text-primary">{brl(selectedProduct.price)}</p>
+                  </div>
+                  <div className="rounded-xl bg-muted px-3 py-2 text-right">
+                    <p className="text-[10px] text-muted-foreground">Estoque total</p>
+                    <p className="font-bold">
+                      {selectedProduct.variations.reduce((n, v) => n + v.qty, 0)} un
+                    </p>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-sm">
@@ -132,29 +209,53 @@ export function StockScreen() {
                     ["Unidade", selectedProduct.details?.unit],
                     ["Localização", selectedProduct.details?.location],
                     ["Garantia", selectedProduct.details?.warranty],
-                  ].filter(([, value]) => value).map(([label, value]) => (
-                    <div key={label} className="rounded-xl border border-border p-3">
-                      <p className="text-[10px] text-muted-foreground">{label}</p><p className="mt-1 break-words font-medium">{value}</p>
-                    </div>
-                  ))}
+                  ]
+                    .filter(([, value]) => value)
+                    .map(([label, value]) => (
+                      <div key={label} className="rounded-xl border border-border p-3">
+                        <p className="text-[10px] text-muted-foreground">{label}</p>
+                        <p className="mt-1 break-words font-medium">{value}</p>
+                      </div>
+                    ))}
                 </div>
 
                 <div>
                   <p className="mb-2 text-sm font-semibold">Cores e tamanhos</p>
                   <div className="space-y-2">
                     {selectedProduct.variations.map((v) => {
-                      const tone = v.qty === 0 ? "danger" : v.inBag > 0 || v.reserved > 0 ? "warning" : "success";
+                      const { reserved, inBag } = holding(selectedProduct.id, v);
+                      const tone =
+                        v.qty === 0 ? "danger" : inBag > 0 || reserved > 0 ? "warning" : "success";
                       return (
-                        <div key={v.color + v.size} className="flex items-center justify-between rounded-xl border border-border p-3">
-                          <div><p className="text-sm font-medium">{v.color} · {v.size}</p><p className="text-[11px] text-muted-foreground">Reservado {v.reserved} · Bag {v.inBag}</p></div>
-                          <StatusBadge tone={tone}>{v.qty === 0 ? "Esgotado" : `${v.qty} un`}</StatusBadge>
+                        <div
+                          key={v.color + v.size}
+                          className="flex items-center justify-between rounded-xl border border-border p-3"
+                        >
+                          <div>
+                            <p className="text-sm font-medium">
+                              {v.color} · {v.size}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              Reservado {reserved} · Condicional {inBag}
+                            </p>
+                          </div>
+                          <StatusBadge tone={tone}>
+                            {v.qty === 0 ? "Esgotado" : `${v.qty} un`}
+                          </StatusBadge>
                         </div>
                       );
                     })}
                   </div>
                 </div>
 
-                {selectedProduct.details?.notes && <div className="rounded-xl bg-muted p-3"><p className="text-xs font-semibold">Observações</p><p className="mt-1 text-sm text-muted-foreground">{selectedProduct.details.notes}</p></div>}
+                {selectedProduct.details?.notes && (
+                  <div className="rounded-xl bg-muted p-3">
+                    <p className="text-xs font-semibold">Observações</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {selectedProduct.details.notes}
+                    </p>
+                  </div>
+                )}
               </div>
             </>
           )}

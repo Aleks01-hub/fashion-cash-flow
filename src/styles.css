@@ -179,11 +179,26 @@
 }
 
 @keyframes mic-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent); }
-  70% { box-shadow: 0 0 0 26px color-mix(in oklab, var(--primary) 0%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent); }
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 26px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent);
+  }
 }
 
 .mic-pulse {
   animation: mic-pulse 1.4s infinite;
+}
+
+/* No celular, campos com letra menor que 16px fazem o iPhone dar zoom ao tocar. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
