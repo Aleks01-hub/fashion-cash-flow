@@ -1,6 +1,6 @@
 # Migração do navegador para a API
 
-Concluída: todos os dados ficam no MySQL da loja. Os endpoints estão em [`backend/README.md`](../backend/README.md).
+Concluída: todos os dados ficam no banco PostgreSQL (Supabase ou o da loja). Os endpoints estão em [`backend/README.md`](../backend/README.md).
 
 ## O que ainda fica no navegador
 

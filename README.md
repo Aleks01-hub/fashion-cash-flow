@@ -38,13 +38,13 @@ Quem tem a tela de Gestão alterna para a tela de venda pelo ícone de carrinho 
 
 ## Onde ficam os dados
 
-No banco MySQL deste computador (volume do Docker). Os celulares e o computador veem a mesma informação, atualizada a cada poucos segundos. **Nunca** rode `docker compose down -v`: isso apaga o banco.
+No banco PostgreSQL: no Supabase quando o sistema está na internet (veja [docs/DEPLOY_RENDER_SUPABASE.md](docs/DEPLOY_RENDER_SUPABASE.md)) ou num contêiner Docker deste computador quando roda só na loja. Os celulares e o computador veem a mesma informação, atualizada a cada poucos segundos. **Nunca** rode `docker compose down -v`: isso apaga o banco.
 
 ## Backup
 
 - Com o sistema aberto, uma cópia é feita ao iniciar e a cada 4 horas em `backups/` (as 90 mais recentes são mantidas).
 - Copie essa pasta de tempos em tempos para um pendrive ou para a nuvem: se o computador quebrar, é ela que salva a loja. Os arquivos têm dados de clientes.
-- `./scripts/backup-mysql.sh` faz uma cópia na hora.
+- `./scripts/backup-postgres.sh` faz uma cópia na hora (do banco local ou, com `BACKUP_DATABASE_URL` no `.env`, do Supabase).
 - `./scripts/restore-test.sh backups/<arquivo>` restaura em um banco separado e mostra as contagens, sem tocar no banco real.
 
 ## Esqueceu a senha
@@ -56,5 +56,5 @@ No banco MySQL deste computador (volume do Docker). Os celulares e o computador 
 
 - Tela: React + TanStack Start (`src/`). `npm run dev` para desenvolver, `npm run lint`, `npm test`, `npm run build`.
 - API: Java 17 + Spring Boot (`backend/`). `cd backend && ./mvnw test` usa banco em memória.
-- A tela chama a API pelo próprio endereço (`/api`); a API e o MySQL escutam só neste computador.
-- Pendente para uso fora da loja: HTTPS e migrações versionadas do banco (Flyway).
+- A tela chama a API pelo próprio endereço (`/api`); no computador, a API e o banco escutam só nele. Na nuvem, a tela é um site estático (`npm run build:static`) que chama a API pelo endereço em `VITE_API_URL`.
+- Publicar: `render.yaml` + [docs/DEPLOY_RENDER_SUPABASE.md](docs/DEPLOY_RENDER_SUPABASE.md). Pendente: migrações versionadas do banco (Flyway).

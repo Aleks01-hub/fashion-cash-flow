@@ -15,20 +15,24 @@ const network = {
   proxy: { "/api": { target: API } },
 };
 
-export default defineConfig(({ command }) => ({
-  plugins: [
-    tailwindcss(),
-    tsConfigPaths({ projects: ["./tsconfig.json"] }),
-    // src/server.ts embrulha o servidor para mostrar uma página de erro legível.
-    tanstackStart({ server: { entry: "server" } }),
-    ...(command === "build"
-      ? [nitro({ preset: "node-server", routeRules: { "/api/**": { proxy: `${API}/api/**` } } })]
-      : []),
-    viteReact(),
-  ],
-  resolve: {
-    dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-router"],
-  },
-  server: network,
-  preview: network,
-}));
+// Na nuvem (Render) a tela é um site estático: "vite build --mode static" gera só arquivos, sem servidor Node.
+export default defineConfig(({ command, mode }) => {
+  const staticSite = mode === "static";
+  return {
+    plugins: [
+      tailwindcss(),
+      tsConfigPaths({ projects: ["./tsconfig.json"] }),
+      // src/server.ts embrulha o servidor para mostrar uma página de erro legível.
+      tanstackStart(staticSite ? { spa: { enabled: true } } : { server: { entry: "server" } }),
+      ...(command === "build" && !staticSite
+        ? [nitro({ preset: "node-server", routeRules: { "/api/**": { proxy: `${API}/api/**` } } })]
+        : []),
+      viteReact(),
+    ],
+    resolve: {
+      dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-router"],
+    },
+    server: network,
+    preview: network,
+  };
+});

@@ -14,7 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/auth")
 public class AuthController {
     private static final int MAX_FAILURES = 5;
-    private static final int BLOCK_SECONDS = 60;
+    private static final int BLOCK_SECONDS = 300;
     private record Failures(int count, Instant last) {}
 
     private final AppUserRepository users;
@@ -69,7 +69,7 @@ public class AuthController {
         String key = login.toLowerCase(Locale.ROOT);
         Failures before = failures.get(key);
         if (before != null && before.count() >= MAX_FAILURES && before.last().plusSeconds(BLOCK_SECONDS).isAfter(Instant.now()))
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Muitas tentativas erradas. Espere um minuto e tente de novo.");
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Muitas tentativas erradas. Espere cinco minutos e tente de novo.");
 
         AppUser user = users.findByLoginIgnoreCase(login).orElse(null);
         if (user == null || !user.isActive() || !service.matches(user, request.password())) {

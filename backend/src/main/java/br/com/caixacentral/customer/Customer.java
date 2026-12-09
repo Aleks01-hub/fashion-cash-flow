@@ -18,8 +18,8 @@ public class Customer {
     private double avTotal;
     private double avBalance;
     private LocalDate avDueDate;
-    @Column(columnDefinition="mediumtext") private String paymentsJson = "[]";
-    @Column(columnDefinition="mediumtext") private String purchasesJson = "[]";
+    @Column(columnDefinition="text") private String paymentsJson = "[]";
+    @Column(columnDefinition="text") private String purchasesJson = "[]";
     @Column(columnDefinition="text") private String avPlanJson;
 
     public UUID getId(){return id;}

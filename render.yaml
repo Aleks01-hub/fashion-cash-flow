@@ -1,0 +1,56 @@
+# Plano do Render (Blueprint): a API em Docker e a tela como site estático.
+# Os valores marcados "sync: false" são segredos: o Render pede para você digitar no painel,
+# eles nunca ficam neste arquivo. Passo a passo em docs/DEPLOY_RENDER_SUPABASE.md.
+services:
+  - type: web
+    name: caixa-central-api
+    runtime: docker
+    region: ohio
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      # Session pooler do Supabase, terminando em ?currentSchema=caixa
+      - key: DATABASE_URL
+        sync: false
+      # postgres.<referência-do-projeto>
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      # Senha do login "admin" (só é usada na primeira vez, quando não há usuários)
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      # Endereço do site da tela, por exemplo https://caixa-central-web.onrender.com
+      - key: APP_ALLOWED_ORIGINS
+        sync: false
+
+  - type: web
+    name: caixa-central-web
+    runtime: static
+    buildCommand: npm ci && npm run build:static
+    staticPublishPath: ./dist/client
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      # Endereço público da API, por exemplo https://caixa-central-api.onrender.com
+      - key: VITE_API_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /_shell.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

@@ -1,6 +1,6 @@
 # Checklist antes de usar na loja
 
-O alvo é **um computador na loja e celulares no mesmo Wi-Fi**. Publicar na internet é outro projeto (ver o fim).
+Há dois jeitos de rodar: **um computador na loja com celulares no mesmo Wi-Fi** (este checklist) ou **na internet com Supabase + Render** (veja [DEPLOY_RENDER_SUPABASE.md](DEPLOY_RENDER_SUPABASE.md)).
 
 ## Coberto por testes automáticos (H2)
 
@@ -17,8 +17,8 @@ Venda e estoque, estoque insuficiente sem venda parcial, duas vendas da última 
 
 ## Não apague os dados
 
-O volume Docker `caixa-central-mysql` é o banco. Não rode `docker compose down -v` e não renomeie o volume.
+No uso local, o volume Docker `caixa-central-postgres` é o banco. Não rode `docker compose down -v` e não renomeie o volume.
 
 ## Antes de publicar na internet
 
-HTTPS, CORS restrito ao domínio real, limite de tentativas de login por endereço, migrações versionadas (Flyway), backup fora do servidor e revisão do que vai para os logs.
+O Render já dá HTTPS, `APP_ALLOWED_ORIGINS` restringe a tela que pode chamar a API e o login bloqueia por 5 minutos após 5 erros. Falta: migrações versionadas (Flyway) e revisão do que vai para os logs. O backup do Supabase gratuito é manual (`scripts/backup-postgres.sh`).
