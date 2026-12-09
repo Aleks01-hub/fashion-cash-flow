@@ -23,7 +23,7 @@ export function LoginScreen() {
   };
 
   return (
-    <main className="grid min-h-screen place-items-center bg-background px-4 py-6">
+    <main className="grid min-h-screen place-items-center bg-[radial-gradient(60rem_30rem_at_50%_-10%,color-mix(in_oklab,var(--primary)_14%,transparent),transparent)] bg-background px-4 py-6">
       <form onSubmit={submit} className="card-elevated w-full max-w-md rounded-3xl p-6 sm:p-8">
         <div className="mb-8 text-center">
           <img src="/favicon.svg" alt="" className="mx-auto h-14 w-14" />

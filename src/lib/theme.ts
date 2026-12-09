@@ -5,14 +5,14 @@ export type Theme = "system" | "light" | "dark";
 
 const KEY = "caixa-central:theme";
 const listeners = new Set<() => void>();
-const read = (): Theme => (window.localStorage.getItem(KEY) as Theme | null) ?? "system";
+const read = (): Theme => (window.localStorage.getItem(KEY) as Theme | null) ?? "light";
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
 
 export function useTheme() {
-  const theme = useSyncExternalStore(subscribe, read, () => "system" as Theme);
+  const theme = useSyncExternalStore(subscribe, read, () => "light" as Theme);
   const dark =
     typeof window !== "undefined" &&
     (theme === "dark" ||

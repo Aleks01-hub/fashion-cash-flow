@@ -36,12 +36,12 @@ function AuthenticatedApp() {
   const desktopAllowed = user.accessMode === "gestao";
   const mobileAllowed = user.accessMode === "vendedor" || selling;
   const button =
-    "grid h-9 w-9 place-items-center rounded-full border border-border text-muted-foreground";
+    "grid h-9 w-9 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
 
   return (
     <StoreProvider>
       <div className="min-h-screen bg-background text-foreground">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-card/90 px-4 py-2 backdrop-blur">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/90 px-4 backdrop-blur">
           <div className="flex min-w-0 items-center gap-2">
             <img src="/favicon.svg" alt="" className="h-8 w-8 shrink-0" />
             <div className="min-w-0">

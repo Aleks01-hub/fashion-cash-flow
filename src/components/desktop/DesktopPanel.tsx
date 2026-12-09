@@ -63,12 +63,22 @@ const PIE_COLORS = [
 ];
 
 const NAV = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "fichas", label: "Clientes", icon: Users },
-  { id: "vendas", label: "Vendas", icon: ShoppingBag },
-  { id: "produtos", label: "Produtos", icon: Package },
-  { id: "fechamento", label: "Gestão", icon: BarChart3 },
-  { id: "configuracoes", label: "Configurações", icon: Settings },
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, hint: "Resumo da loja" },
+  { id: "fichas", label: "Clientes", icon: Users, hint: "Fichas, saldos e cobranças" },
+  { id: "vendas", label: "Vendas", icon: ShoppingBag, hint: "Histórico e novas vendas" },
+  { id: "produtos", label: "Produtos", icon: Package, hint: "Cadastro e estoque" },
+  {
+    id: "fechamento",
+    label: "Gestão",
+    icon: BarChart3,
+    hint: "Caixa, compras, agenda e relatórios",
+  },
+  {
+    id: "configuracoes",
+    label: "Configurações",
+    icon: Settings,
+    hint: "Loja, usuários e mensagens",
+  },
 ] as const;
 
 export function DesktopPanel() {
@@ -127,14 +137,17 @@ export function DesktopPanel() {
   );
 
   return (
-    <div className="relative min-h-screen">
+    <div className="relative min-h-[calc(100vh-3.5rem)] lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]">
       {menuOpen && (
-        <div className="fixed inset-0 z-40 bg-foreground/30" onClick={() => setMenuOpen(false)} />
+        <div
+          className="fixed inset-0 z-40 bg-foreground/30 lg:hidden"
+          onClick={() => setMenuOpen(false)}
+        />
       )}
       <aside
-        className={`fixed left-0 top-0 z-50 h-full w-64 border-r border-border bg-sidebar p-4 transition-transform duration-200 ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed left-0 top-0 z-50 h-full w-64 overflow-y-auto border-r border-border bg-sidebar p-4 transition-transform duration-200 lg:sticky lg:top-14 lg:z-20 lg:h-[calc(100vh-3.5rem)] lg:w-auto lg:translate-x-0 lg:transition-none ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
-        <div className="mb-4 flex items-center gap-2">
+        <div className="mb-4 flex items-center gap-2 lg:hidden">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
             <Radio className="h-4 w-4" />
           </div>
@@ -142,7 +155,11 @@ export function DesktopPanel() {
             <p className="truncate text-sm font-bold">{settings.businessName}</p>
             <p className="truncate text-xs text-muted-foreground">{store}</p>
           </div>
-          <button onClick={() => setMenuOpen(false)} className="rounded-lg p-1 hover:bg-accent">
+          <button
+            onClick={() => setMenuOpen(false)}
+            aria-label="Fechar menu"
+            className="rounded-lg p-1 hover:bg-accent"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -163,7 +180,8 @@ export function DesktopPanel() {
             <button
               key={n.id}
               onClick={() => go(n.id)}
-              className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium ${section === n.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}
+              aria-current={section === n.id ? "page" : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${section === n.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
             >
               <n.icon className="h-4 w-4 shrink-0" />
               <span>{n.label}</span>
@@ -172,12 +190,25 @@ export function DesktopPanel() {
         </nav>
       </aside>
 
-      <main className="min-w-0 space-y-6 p-4 md:p-8">
+      <main className="mx-auto w-full min-w-0 max-w-[1400px] space-y-6 p-4 md:p-8">
         <div className="flex items-center gap-3">
-          <Button variant="outline" size="icon" onClick={() => setMenuOpen(true)}>
+          <Button
+            variant="outline"
+            size="icon"
+            className="lg:hidden"
+            aria-label="Abrir menu"
+            onClick={() => setMenuOpen(true)}
+          >
             <Menu className="h-5 w-5" />
           </Button>
-          <h1 className="text-lg font-bold">{NAV.find((n) => n.id === section)?.label}</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-bold tracking-tight md:text-2xl">
+              {NAV.find((n) => n.id === section)?.label}
+            </h1>
+            <p className="truncate text-sm text-muted-foreground">
+              {NAV.find((n) => n.id === section)?.hint}
+            </p>
+          </div>
         </div>
 
         {section === "vendas" && <SalesPage />}
@@ -314,7 +345,7 @@ export function DesktopPanel() {
 
         {section === "dashboard" && (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
               <Metric
                 label="Total de Vendas"
                 value={brl(totals.vendas)}
@@ -520,12 +551,12 @@ function Metric({
     danger: "bg-danger/12 text-danger",
   }[tone];
   return (
-    <div className="card-elevated grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl p-4">
+    <div className="card-elevated grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-2xl p-3 sm:gap-3 sm:p-4">
       <div>
         <p className="truncate text-xs text-muted-foreground">{label}</p>
-        <p className="truncate text-xl font-bold">{value}</p>
+        <p className="truncate text-lg font-bold sm:text-xl">{value}</p>
       </div>
-      <div className={`grid h-10 w-10 place-items-center rounded-xl ${bg}`}>
+      <div className={`grid h-9 w-9 place-items-center rounded-xl sm:h-10 sm:w-10 ${bg}`}>
         <Icon className="h-5 w-5" />
       </div>
     </div>

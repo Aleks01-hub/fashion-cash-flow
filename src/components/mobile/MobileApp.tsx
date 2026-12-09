@@ -28,7 +28,7 @@ export function MobileApp() {
       {tab === "estoque" && <StockScreen />}
       {tab === "reservas" && <ReservationsScreen />}
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-lg border-t border-border bg-card/95 backdrop-blur">
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 mx-auto max-w-lg border-t border-border bg-card/95 backdrop-blur">
         <ul className="grid grid-cols-4">
           {allowedTabs.map((t) => {
             const active = tab === t.id;
@@ -36,11 +36,16 @@ export function MobileApp() {
               <li key={t.id}>
                 <button
                   onClick={() => setTab(t.id)}
-                  className={`flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+                  aria-current={active ? "page" : undefined}
+                  className={`flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
                     active ? "text-primary" : "text-muted-foreground"
                   }`}
                 >
-                  <t.icon className={`h-5 w-5 ${active ? "scale-110" : ""} transition-transform`} />
+                  <span
+                    className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "bg-primary/12" : ""}`}
+                  >
+                    <t.icon className="h-5 w-5" />
+                  </span>
                   {t.label}
                 </button>
               </li>

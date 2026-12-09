@@ -70,7 +70,7 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(0.976 0.004 260);
+  --background: oklch(0.972 0.006 265);
   --foreground: oklch(0.19 0.03 265);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.129 0.042 264.695);
@@ -89,11 +89,11 @@
   --border: oklch(0.929 0.013 255.508);
   --input: oklch(0.929 0.013 255.508);
   --ring: oklch(0.704 0.04 256.788);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
+  --chart-1: oklch(0.55 0.2 268);
+  --chart-2: oklch(0.66 0.16 160);
+  --chart-3: oklch(0.76 0.16 75);
+  --chart-4: oklch(0.6 0.22 305);
+  --chart-5: oklch(0.62 0.21 12);
   --sidebar: oklch(0.984 0.003 247.858);
   --sidebar-foreground: oklch(0.129 0.042 264.695);
   --sidebar-primary: oklch(0.208 0.042 265.755);
@@ -108,7 +108,7 @@
   --warning-foreground: oklch(0.2 0.03 60);
   --danger: oklch(0.58 0.22 27);
   --danger-foreground: oklch(0.99 0 0);
-  --shadow-card: 0 1px 2px oklch(0.2 0.05 265 / 0.06), 0 8px 24px -12px oklch(0.2 0.05 265 / 0.18);
+  --shadow-card: 0 1px 2px oklch(0.2 0.05 265 / 0.04), 0 6px 18px -10px oklch(0.2 0.05 265 / 0.12);
   --gradient-primary: linear-gradient(135deg, oklch(0.52 0.19 268), oklch(0.6 0.16 250));
 }
 
@@ -171,10 +171,34 @@
 @layer utilities {
   .card-elevated {
     background-color: var(--color-card);
+    border: 1px solid var(--color-border);
     box-shadow: var(--shadow-card);
+  }
+  .page-enter {
+    animation: page-enter 0.22s ease-out;
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .bg-gradient-primary {
     background-image: var(--gradient-primary);
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
   }
 }
 
