@@ -16,17 +16,19 @@ O Spring Boot usa MySQL por padrão neste branch. O Hibernate está configurado 
 
 ## Testes obrigatórios antes de liberar
 
-- [ ] Frontend: `npm run build` e `npm run lint` sem erros.
-- [ ] Backend: `./mvnw test` (ou `mvn test`) sem erros.
+- [ ] Frontend: `npm run build` e `npm run lint` sem erros. (O build passa; o lint ainda acusa erros de formatação prettier antigos, que o CI corrige com `--fix`.)
+- [x] Backend: `mvn test` sem erros (14 testes de integração em H2).
 - [ ] API: saúde, login/logout, clientes, produtos, variações, vendas e movimentações respondem como esperado.
 - [ ] Persistência: cadastrar/editar produto e cliente, reiniciar API e confirmar que os dados continuam lá.
-- [ ] Venda: estoque diminui uma única vez para a variação correta; estoque insuficiente rejeita a venda sem gravar venda parcial.
-- [ ] Cancelamento/devolução: saldo, caixa, histórico e estoque são corrigidos uma única vez.
-- [ ] AV: registrar conta, abatimento parcial, abatimento total, valor acima do saldo e histórico de pagamentos.
-- [ ] Segurança: endpoints privados recusam chamadas sem token; perfis de vendedor não conseguem executar ações administrativas via API.
-- [ ] Concorrência: duas vendas simultâneas da última unidade não podem deixar estoque negativo.
+- [x] Venda (coberto por teste automático): estoque diminui uma única vez para a variação correta; estoque insuficiente rejeita a venda sem gravar venda parcial.
+- [x] Cancelamento/devolução (teste automático): saldo, caixa, histórico e estoque são corrigidos uma única vez.
+- [x] AV (teste automático): registrar conta, abatimento parcial, abatimento total, valor acima do saldo e histórico de pagamentos.
+- [ ] Segurança: endpoints privados recusam chamadas sem token (coberto por teste); perfis de vendedor não conseguem executar ações administrativas via API.
+- [x] Concorrência (teste automático): duas vendas simultâneas da última unidade não podem deixar estoque negativo.
 - [ ] Recuperação: gerar backup e restaurar esse backup em um banco separado.
 - [ ] Implantação: HTTPS, CORS restrito ao domínio real, segredos fora do Git, logs sem dados sensíveis, política de backup e procedimento de recuperação documentados.
+
+Os itens marcados foram cobertos por testes automáticos contra H2, não contra o MySQL real: repita-os manualmente no MySQL local antes de liberar. Continuam pendentes: perfis de vendedor sem acesso administrativo na API, persistência e reinício contra o MySQL, backup/restauração, HTTPS/CORS/segredos/logs e migrações versionadas (Flyway).
 
 ## Atenção a dados existentes
 

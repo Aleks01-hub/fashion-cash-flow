@@ -1,0 +1,14 @@
+# Tests run against an in-memory H2 database in MySQL mode, never against the real database.
+spring:
+  application:
+    name: caixa-central-api-test
+  datasource:
+    url: jdbc:h2:mem:caixa_test;MODE=MySQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+server:
+  port: 0
