@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Gera um backup compactado do banco em backups/ e guarda os 30 mais recentes.
+# Gera um backup compactado do banco em backups/ e guarda os 90 mais recentes.
 # Uso: ./scripts/backup-mysql.sh [pasta-de-destino]
-# Agende para rodar todo dia (cron no Mac/Linux, Agendador de Tarefas no Windows).
+# O scripts/start.sh já chama este arquivo sozinho enquanto o sistema está aberto.
 # Atenção: o backup contém dados de clientes. Guarde também uma cópia fora deste computador.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,4 +19,5 @@ gzip -t "$FILE.tmp" || { rm -f "$FILE.tmp"; echo "ERRO: o backup gerado está co
 mv "$FILE.tmp" "$FILE"
 echo "Backup criado: $FILE"
 
-ls -1t "$DEST"/caixa_central_*.sql.gz 2>/dev/null | tail -n +31 | while read -r old; do rm -f "$old"; done
+# 90 cópias dão cerca de um mês de histórico com o uso normal.
+ls -1t "$DEST"/caixa_central_*.sql.gz 2>/dev/null | tail -n +91 | while read -r old; do rm -f "$old"; done

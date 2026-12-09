@@ -36,6 +36,7 @@ public class SaleService {
     @Transactional
     public Sale create(Sale sale) {
         validateItems(sale);
+        roundMoney(sale);
         if (sale.getNumber() <= 0) sale.setNumber(sales.findTopByOrderByNumberDesc().map(s -> s.getNumber() + 1).orElse(1001L));
         sale.setDate(sale.getDate() == null ? Instant.now() : sale.getDate());
         sale.setPaymentStatus(status(sale));
@@ -52,6 +53,7 @@ public class SaleService {
         if (!exchanges.findBySaleIdOrderByDateAsc(id).isEmpty())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A venda #" + sale.getNumber() + " tem trocas registradas e não pode ser editada. Cancele a venda e lance de novo.");
         validateItems(input);
+        roundMoney(input);
 
         SaleFinance before = finance(sale);
         List<Change> changes = new ArrayList<>(lines(sale.getItems(), 1, "ajuste", "Estorno para edição da venda #" + sale.getNumber()));
@@ -69,6 +71,7 @@ public class SaleService {
         sale.setAmountPaid(input.getAmountPaid());
         sale.setChange(input.getChange());
         sale.setDueDate(input.getDueDate());
+        sale.setEntryMethod(input.getEntryMethod());
         sale.setNotes(input.getNotes());
         sale.setPaymentStatus(status(sale));
         List<SaleItem> items = new ArrayList<>(input.getItems());
@@ -81,9 +84,24 @@ public class SaleService {
         return saved;
     }
 
+    /** The screen adds prices as binary fractions (134,05 + 159,90 = 293,95000000000005): keep whole cents. */
+    private static void roundMoney(Sale sale) {
+        sale.setSubtotal(cents(sale.getSubtotal()));
+        sale.setDiscount(cents(sale.getDiscount()));
+        sale.setTotal(cents(sale.getTotal()));
+        sale.setAmountPaid(cents(sale.getAmountPaid()));
+        sale.setChange(cents(sale.getChange()));
+        sale.getItems().forEach(item -> { item.setDiscount(cents(item.getDiscount())); item.setTotal(cents(item.getTotal())); });
+    }
+
+    private static double cents(double value) { return Math.round(value * 100.0) / 100.0; }
+
+    /** Money to hand back to the customer, and how much of it the cash drawer still counts as received. */
+    public record CancelResult(double refund, double withdraw) {}
+
     /** Undoes the sale and every exchange made on it, once: stock, movements and ficha. */
     @Transactional
-    public void cancel(UUID id) {
+    public CancelResult cancel(UUID id) {
         Sale sale = sales.findByIdForUpdate(id).orElseThrow(this::notFound);
         List<Exchange> made = exchanges.findBySaleIdOrderByDateAsc(id);
         String note = "Cancelamento da venda #" + sale.getNumber();
@@ -95,11 +113,13 @@ public class SaleService {
         }
         stock.apply(changes);
 
-        if (CustomerAvService.AV_METHOD.equals(sale.getPaymentMethod()))
-            for (int i = made.size() - 1; i >= 0; i--) av.adjustBalance(sale.getCustomerId(), sale.getId(), sale.getNumber(), -made.get(i).getDifference());
-        av.applySale(finance(sale), -1);
+        boolean onFicha = CustomerAvService.AV_METHOD.equals(sale.getPaymentMethod());
+        double excess = av.cancelSale(finance(sale), sale.getNumber());
+        double paid = onFicha ? sale.getAmountPaid() : sale.getTotal() + made.stream().mapToDouble(Exchange::getDifference).sum();
+        double refund = Math.round(Math.max(0, paid + excess) * 100.0) / 100.0;
         exchanges.deleteAll(made);
         sales.delete(sale);
+        return new CancelResult(refund, excess);
     }
 
     @Transactional
@@ -155,6 +175,8 @@ public class SaleService {
     }
 
     private void validateItems(Sale sale) {
+        if (CustomerAvService.AV_METHOD.equals(sale.getPaymentMethod()) && sale.getCustomerId() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Venda na ficha precisa de um cliente.");
         if (sale.getItems() == null || sale.getItems().isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A venda precisa ter pelo menos um item.");
         for (SaleItem item : sale.getItems())
@@ -179,7 +201,7 @@ public class SaleService {
 
     private SaleFinance finance(Sale s) {
         String text = s.getItems().stream().map(i -> i.getProductName() + " " + i.getColor() + " " + i.getSize() + " x" + i.getQuantity()).reduce((a, b) -> a + ", " + b).orElse("");
-        return new SaleFinance(s.getId(), s.getCustomerId(), s.getPaymentMethod(), s.getTotal(), s.getAmountPaid(), s.getDueDate(), s.getDate(), text);
+        return new SaleFinance(s.getId(), s.getCustomerId(), s.getPaymentMethod(), s.getTotal(), s.getAmountPaid(), s.getDueDate(), s.getDate(), text, s.getEntryMethod());
     }
 
     private ResponseStatusException notFound() { return new ResponseStatusException(HttpStatus.NOT_FOUND, "Venda não encontrada."); }

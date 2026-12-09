@@ -17,7 +17,7 @@ echo "DROP DATABASE IF EXISTS $TEST_DB; CREATE DATABASE $TEST_DB CHARACTER SET u
 echo "==> Restaurando $FILE"
 gzip -dc "$FILE" | run_sql "$TEST_DB"
 echo "==> Contagens no banco restaurado (compare com o banco real)"
-for table in products customers sales sale_items stock_movements exchanges app_users; do
+for table in products customers sales sale_items stock_movements exchanges app_users cash_sessions purchases suppliers reservations store_events; do
   printf '%-18s' "$table"
   echo "SELECT COUNT(*) FROM $table;" | run_sql "-N $TEST_DB" 2>/dev/null || echo "(tabela inexistente)"
 done

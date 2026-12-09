@@ -1,5 +1,7 @@
 package br.com.caixacentral.sale;
 
+import br.com.caixacentral.auth.ApiAuthInterceptor;
+import br.com.caixacentral.auth.AppUser;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -34,14 +36,16 @@ public class SaleController {
 
     @PostMapping("/sales")
     @ResponseStatus(HttpStatus.CREATED)
-    public Sale create(@RequestBody Sale sale) { return service.create(sale); }
+    public Sale create(@RequestBody Sale sale, @RequestAttribute(ApiAuthInterceptor.USER) AppUser user) {
+        sale.setSeller(user.getName());
+        return service.create(sale);
+    }
 
     @PutMapping("/sales/{id}")
     public Sale update(@PathVariable UUID id, @RequestBody Sale sale) { return service.update(id, sale); }
 
     @DeleteMapping("/sales/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@PathVariable UUID id) { service.cancel(id); }
+    public SaleService.CancelResult cancel(@PathVariable UUID id) { return service.cancel(id); }
 
     @PostMapping("/sales/{id}/exchanges")
     @ResponseStatus(HttpStatus.CREATED)

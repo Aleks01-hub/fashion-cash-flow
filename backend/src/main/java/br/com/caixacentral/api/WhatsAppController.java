@@ -23,7 +23,7 @@ public class WhatsAppController {
         String phoneNumberId = System.getenv("WHATSAPP_PHONE_NUMBER_ID");
 
         if (token == null || token.isBlank() || phoneNumberId == null || phoneNumberId.isBlank()) {
-            return ResponseEntity.status(503).body(Map.of("error", "WhatsApp API não configurada no servidor."));
+            return ResponseEntity.status(503).body(Map.of("message", "WhatsApp API não configurada no servidor."));
         }
 
         try {
@@ -44,7 +44,7 @@ public class WhatsAppController {
             HttpResponse<String> response = client.send(httpRequest, HttpResponse.BodyHandlers.ofString());
             return ResponseEntity.status(response.statusCode()).body(response.body());
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("error", "Falha ao enviar mensagem pelo WhatsApp."));
+            return ResponseEntity.internalServerError().body(Map.of("message", "Falha ao enviar mensagem pelo WhatsApp."));
         }
     }
 

@@ -1,18 +1,34 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig } from "vite";
+import tsConfigPaths from "vite-tsconfig-paths";
 
-export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
+// A tela chama a API pelo próprio endereço (/api), então funciona igual no computador
+// do caixa e no celular conectado ao mesmo Wi-Fi. A API só escuta neste computador.
+const API = process.env["API_PROXY_TARGET"] ?? "http://127.0.0.1:8080";
+const network = {
+  host: true,
+  port: 5173,
+  strictPort: true,
+  proxy: { "/api": { target: API } },
+};
+
+export default defineConfig(({ command }) => ({
+  plugins: [
+    tailwindcss(),
+    tsConfigPaths({ projects: ["./tsconfig.json"] }),
+    // src/server.ts embrulha o servidor para mostrar uma página de erro legível.
+    tanstackStart({ server: { entry: "server" } }),
+    ...(command === "build"
+      ? [nitro({ preset: "node-server", routeRules: { "/api/**": { proxy: `${API}/api/**` } } })]
+      : []),
+    viteReact(),
+  ],
+  resolve: {
+    dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-router"],
   },
-  // A API usa a 8080 (padrão do Lovable) e só aceita chamadas da tela em 5173.
-  // Dentro do editor do Lovable esta porta é ignorada e continua 8080.
-  vite: { server: { port: 5173, strictPort: true } },
-});
+  server: network,
+  preview: network,
+}));

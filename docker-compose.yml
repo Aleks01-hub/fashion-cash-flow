@@ -12,7 +12,8 @@ services:
       MYSQL_PASSWORD: ${DATABASE_PASSWORD:?Defina DATABASE_PASSWORD no arquivo .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Defina MYSQL_ROOT_PASSWORD no arquivo .env}
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      # O banco não fica exposto na rede da loja.
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
       - caixa-central-mysql:/var/lib/mysql
     healthcheck:

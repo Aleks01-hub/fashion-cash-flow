@@ -3,10 +3,20 @@
  * The API is the source of truth; localStorage should only be used for UI
  * preferences or an explicit offline cache, never as the primary database.
  */
-const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "http://localhost:8080";
+
+// By default the screen calls "/api" on its own address and the web server forwards it to the API, so the
+// same build works on the till computer and on a phone. VITE_API_URL is only for an API on another machine.
+const configured =
+  (import.meta.env["VITE_API_URL"] as string | undefined)?.replace(/\/$/, "") ?? "";
+const API_BASE_URL = /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(configured) ? "" : configured;
+
+export const SESSION_EXPIRED_EVENT = "caixa:session-expired";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
     this.name = "ApiError";
   }
@@ -30,17 +40,35 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   if (token) headers.set("Authorization", `Bearer ${token}`);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, { ...init, headers });
+    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
+      ...init,
+      headers,
+    });
   } catch {
-    throw new ApiError("Não foi possível conectar à API. Verifique se o backend está em execução.", 0);
+    throw new ApiError(
+      "Não foi possível conectar à API. Verifique se o sistema está aberto no computador da loja.",
+      0,
+    );
   }
   if (response.status === 204) return undefined as T;
   const body = await response.text();
-  const data = body ? (() => { try { return JSON.parse(body) as unknown; } catch { return body; } })() : null;
+  const data = body
+    ? (() => {
+        try {
+          return JSON.parse(body) as unknown;
+        } catch {
+          return body;
+        }
+      })()
+    : null;
   if (!response.ok) {
-    const message = typeof data === "object" && data !== null && "message" in data
-      ? String((data as { message: unknown }).message)
-      : typeof data === "string" && data ? data : `A API retornou HTTP ${response.status}.`;
+    if (response.status === 401 && token) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    const message =
+      typeof data === "object" && data !== null && "message" in data
+        ? String((data as { message: unknown }).message)
+        : typeof data === "string" && data
+          ? data
+          : `A API retornou HTTP ${response.status}.`;
     throw new ApiError(message, response.status);
   }
   return data as T;
@@ -48,7 +76,9 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
 export const api = {
   get: <T>(path: string) => apiRequest<T>(path),
-  post: <T>(path: string, body: unknown) => apiRequest<T>(path, { method: "POST", body: JSON.stringify(body) }),
-  put: <T>(path: string, body: unknown) => apiRequest<T>(path, { method: "PUT", body: JSON.stringify(body) }),
+  post: <T>(path: string, body: unknown) =>
+    apiRequest<T>(path, { method: "POST", body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown) =>
+    apiRequest<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   delete: (path: string) => apiRequest<void>(path, { method: "DELETE" }),
 };

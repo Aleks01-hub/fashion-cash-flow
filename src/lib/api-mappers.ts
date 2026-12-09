@@ -1,4 +1,12 @@
-import type { AvPlan, Customer, Product, Purchase, AvPayment, Variation, ProductDetails } from "./mock-data";
+import type {
+  AvPlan,
+  Customer,
+  Product,
+  Purchase,
+  AvPayment,
+  Variation,
+  ProductDetails,
+} from "./mock-data";
 
 /** Backend DTOs. JSON columns preserve fields used by the UI while the schema is migrated. */
 export type ApiProduct = {
@@ -42,7 +50,11 @@ export type ApiCustomer = {
 
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
-  try { return JSON.parse(value) as T; } catch { return fallback; }
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
 }
 
 export function productFromApi(row: ApiProduct): Product {
@@ -85,14 +97,15 @@ export function productToApi(product: Product): Omit<ApiProduct, "id"> {
 
 export function customerFromApi(row: ApiCustomer): Customer {
   const preferredSize = row.preferredSize || "M";
-  const av = row.avTotal || row.avBalance || row.avDueDate
-    ? {
-        total: Number(row.avTotal ?? 0),
-        balance: Number(row.avBalance ?? 0),
-        dueDate: row.avDueDate ?? "",
-        plan: parseJson<{ plan?: AvPlan | null } | null>(row.avPlanJson, null)?.plan ?? undefined,
-      }
-    : null;
+  const av =
+    row.avTotal || row.avBalance || row.avDueDate
+      ? {
+          total: Number(row.avTotal ?? 0),
+          balance: Number(row.avBalance ?? 0),
+          dueDate: row.avDueDate ?? "",
+          plan: parseJson<{ plan?: AvPlan | null } | null>(row.avPlanJson, null)?.plan ?? undefined,
+        }
+      : null;
   return {
     id: row.id,
     name: row.name,

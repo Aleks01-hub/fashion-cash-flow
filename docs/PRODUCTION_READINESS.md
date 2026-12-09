@@ -1,39 +1,24 @@
-# Preparação local e checklist de liberação
+# Checklist antes de usar na loja
 
-> Não use dados reais de clientes nem registre vendas comerciais até concluir os testes abaixo. Esta configuração é para desenvolvimento local, não para produção pública.
+O alvo é **um computador na loja e celulares no mesmo Wi-Fi**. Publicar na internet é outro projeto (ver o fim).
 
-## Configuração local
+## Coberto por testes automáticos (H2)
 
-1. Faça backup dos dados atuais antes de mudar banco, container ou volume. Não execute `docker compose down -v`: isso apaga volumes.
-2. Copie `.env.example` para `.env` e troque todos os valores de exemplo por senhas fortes e diferentes.
-3. Inicie somente o banco: `docker compose up -d mysql`.
-4. Aguarde o banco ficar saudável: `docker compose ps`.
-5. Inicie a API a partir de `backend/` com o perfil de desenvolvimento e as variáveis `DATABASE_PASSWORD` e `INITIAL_ADMIN_PASSWORD` carregadas no ambiente.
-6. Inicie o frontend com `npm install` e `npm run dev`; confira a variável `VITE_API_URL` conforme o cliente de API utilizado.
-7. Faça login com usuário `admin` e a senha que você definiu em `INITIAL_ADMIN_PASSWORD`. O administrador inicial só é criado se a tabela de usuários estiver vazia. Se já houver usuários, a variável não redefine senhas existentes.
+Venda e estoque, estoque insuficiente sem venda parcial, duas vendas da última unidade ao mesmo tempo, edição, cancelamento, trocas, ficha, caixa, compras, reservas, agenda, usuários e permissões, acesso pela rede local.
 
-O Spring Boot usa MySQL por padrão neste branch. O Hibernate está configurado com `ddl-auto: update`, adequado apenas para desenvolvimento inicial; antes de produção, migrar o schema com ferramenta versionada (ex.: Flyway) e avaliar as alterações em uma cópia do banco.
+## Conferir no computador da loja
 
-## Testes obrigatórios antes de liberar
+- [ ] `.env` com senhas próprias e `iniciar.cmd` abrindo até "Sistema pronto".
+- [ ] Um celular no Wi-Fi da loja abre o endereço mostrado e faz login.
+- [ ] Cadastrar um produto com foto, vender, abater uma ficha e fechar o caixa; conferir os valores na mão.
+- [ ] Reiniciar o computador e confirmar que tudo continua lá.
+- [ ] Rodar `./scripts/restore-test.sh backups/<arquivo>` e comparar as contagens.
+- [ ] Definir para onde a pasta `backups/` é copiada (pendrive ou nuvem).
 
-- [ ] Frontend: `npm run build` e `npm run lint` sem erros. (O build passa; o lint ainda acusa erros de formatação prettier antigos, que o CI corrige com `--fix`.)
-- [x] Backend: `mvn test` sem erros (14 testes de integração em H2).
-- [ ] API: saúde, login/logout, clientes, produtos, variações, vendas e movimentações respondem como esperado.
-- [ ] Persistência: cadastrar/editar produto e cliente, reiniciar API e confirmar que os dados continuam lá.
-- [x] Venda (coberto por teste automático): estoque diminui uma única vez para a variação correta; estoque insuficiente rejeita a venda sem gravar venda parcial.
-- [x] Cancelamento/devolução (teste automático): saldo, caixa, histórico e estoque são corrigidos uma única vez.
-- [x] AV (teste automático): registrar conta, abatimento parcial, abatimento total, valor acima do saldo e histórico de pagamentos.
-- [ ] Segurança: endpoints privados recusam chamadas sem token (coberto por teste); perfis de vendedor não conseguem executar ações administrativas via API.
-- [x] Concorrência (teste automático): duas vendas simultâneas da última unidade não podem deixar estoque negativo.
-- [ ] Recuperação: gerar backup e restaurar esse backup em um banco separado. Scripts prontos, ainda não executados contra o MySQL real: `./scripts/backup-mysql.sh` e `./scripts/restore-test.sh <arquivo>`.
-- [ ] Implantação: HTTPS, CORS restrito ao domínio real, segredos fora do Git, logs sem dados sensíveis, política de backup e procedimento de recuperação documentados.
+## Não apague os dados
 
-Os itens marcados foram cobertos por testes automáticos contra H2, não contra o MySQL real: repita-os manualmente no MySQL local antes de liberar. Continuam pendentes: perfis de vendedor sem acesso administrativo na API, persistência e reinício contra o MySQL, backup/restauração, HTTPS/CORS/segredos/logs e migrações versionadas (Flyway).
+O volume Docker `caixa-central-mysql` é o banco. Não rode `docker compose down -v` e não renomeie o volume.
 
-## Atenção a dados existentes
+## Antes de publicar na internet
 
-O volume Docker `caixa-central-mysql` deve ser preservado. Não remova volumes e não altere nomes de volumes sem confirmar onde estão os dados atuais. Se os dados estiverem em PostgreSQL, a troca do driver não migra os dados automaticamente: faça exportação, conversão e validação em ambiente separado antes de apontar o sistema para o MySQL.
-
-## Critério de pronto
-
-Só liberar para operação depois de todos os testes críticos acima passarem, os saldos serem conferidos manualmente e um backup ter sido restaurado com sucesso. Esta lista é um roteiro de validação, não prova de que os testes já passaram.
+HTTPS, CORS restrito ao domínio real, limite de tentativas de login por endereço, migrações versionadas (Flyway), backup fora do servidor e revisão do que vai para os logs.

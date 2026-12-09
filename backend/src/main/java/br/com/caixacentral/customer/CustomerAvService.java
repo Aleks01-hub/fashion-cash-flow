@@ -1,5 +1,6 @@
 package br.com.caixacentral.customer;
 
+import br.com.caixacentral.settings.SettingsService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -20,14 +21,60 @@ public class CustomerAvService {
 
     /** What the ficha needs to know about a sale, captured before the sale entity is changed. */
     public record SaleFinance(UUID saleId, UUID customerId, String paymentMethod, double total, double amountPaid,
-                              LocalDate dueDate, Instant date, String itemsText) {}
+                              LocalDate dueDate, Instant date, String itemsText, String entryMethod) {}
 
     private final CustomerRepository customers;
     private final ObjectMapper mapper;
+    private final SettingsService settings;
 
-    public CustomerAvService(CustomerRepository customers, ObjectMapper mapper) {
+    public CustomerAvService(CustomerRepository customers, ObjectMapper mapper, SettingsService settings) {
         this.customers = customers;
         this.mapper = mapper;
+        this.settings = settings;
+    }
+
+    /**
+     * Removes a cancelled sale from the ficha. Returns the money the customer had already paid in instalments
+     * that no other debt absorbs: the store owes it back, and the statement records that.
+     */
+    @Transactional
+    public double cancelSale(SaleFinance sale, long saleNumber) {
+        if (sale.customerId() == null) return 0;
+        Customer customer = customers.findByIdForUpdate(sale.customerId()).orElse(null);
+        if (customer == null) return 0;
+        if (!AV_METHOD.equals(sale.paymentMethod()) || !hasAv(customer)) {
+            applySale(sale, -1);
+            return 0;
+        }
+        String saleId = sale.saleId().toString();
+        List<Map<String, Object>> purchases = list(customer.getPurchasesJson());
+        List<Map<String, Object>> payments = list(customer.getPaymentsJson());
+        List<Map<String, Object>> bought = purchases.stream()
+            .filter(p -> saleId.equals(String.valueOf(p.get("id"))) || saleId.equals(String.valueOf(p.get("saleId")))).toList();
+        List<Map<String, Object>> paid = payments.stream().filter(p -> saleId.equals(String.valueOf(p.get("saleId")))).toList();
+        // What this sale still contributes to the balance, exchanges included, exactly as the statement shows it.
+        double owed = bought.isEmpty() ? Math.max(0, sale.total() - sale.amountPaid())
+            : bought.stream().mapToDouble(p -> amount(p.get("price"))).sum() - paid.stream().mapToDouble(p -> amount(p.get("amount"))).sum();
+        double balance = customer.getAvBalance();
+        double excess = r2(Math.max(0, owed - balance));
+        customer.setAvTotal(r2(Math.max(0, customer.getAvTotal() - sale.total())));
+        customer.setAvBalance(r2(Math.max(0, balance - owed)));
+
+        purchases.removeAll(bought);
+        payments.removeAll(paid);
+        if (excess > 0) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("id", UUID.randomUUID().toString());
+            entry.put("date", Instant.now().toString());
+            entry.put("items", "Devolvido ao cliente — venda #" + saleNumber + " cancelada");
+            entry.put("price", excess);
+            entry.put("method", "Estorno");
+            purchases.add(0, entry);
+        }
+        customer.setPurchasesJson(write(purchases));
+        customer.setPaymentsJson(write(payments));
+        customers.save(customer);
+        return excess;
     }
 
     @Transactional
@@ -62,7 +109,7 @@ public class CustomerAvService {
             if (isAv) {
                 double outstanding = Math.max(0, sale.total() - sale.amountPaid());
                 LocalDate due = sale.dueDate() != null ? sale.dueDate()
-                    : customer.getAvDueDate() != null ? customer.getAvDueDate() : LocalDate.now().plusDays(30);
+                    : customer.getAvDueDate() != null ? customer.getAvDueDate() : LocalDate.now().plusDays(settings.get().defaultDueDays());
                 customer.setAvTotal(r2(customer.getAvTotal() + sale.total()));
                 customer.setAvBalance(r2(customer.getAvBalance() + outstanding));
                 customer.setAvDueDate(due);
@@ -72,7 +119,7 @@ public class CustomerAvService {
                     payment.put("saleId", saleId);
                     payment.put("date", sale.date().toString());
                     payment.put("amount", sale.amountPaid());
-                    payment.put("method", sale.paymentMethod());
+                    payment.put("method", sale.entryMethod() == null || sale.entryMethod().isBlank() ? sale.paymentMethod() : sale.entryMethod());
                     payment.put("balanceAfter", customer.getAvBalance());
                     payments.add(0, payment);
                 }
@@ -155,7 +202,7 @@ public class CustomerAvService {
         if (!(price > 0)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um valor de compra maior que zero.");
         customer.setAvTotal(r2(customer.getAvTotal() + price));
         customer.setAvBalance(r2(customer.getAvBalance() + price));
-        if (customer.getAvDueDate() == null) customer.setAvDueDate(LocalDate.now().plusDays(30));
+        if (customer.getAvDueDate() == null) customer.setAvDueDate(LocalDate.now().plusDays(settings.get().defaultDueDays()));
         List<Map<String, Object>> purchases = list(customer.getPurchasesJson());
         Map<String, Object> purchase = new LinkedHashMap<>();
         purchase.put("id", UUID.randomUUID().toString());
@@ -187,6 +234,7 @@ public class CustomerAvService {
     /** Same rule the frontend mapper uses to decide whether a customer has a ficha. */
     static boolean hasAv(Customer c) { return c.getAvTotal() != 0 || c.getAvBalance() != 0 || c.getAvDueDate() != null; }
     private static double r2(double v) { return Math.round(v * 100.0) / 100.0; }
+    private static double amount(Object v) { return v instanceof Number n ? n.doubleValue() : 0; }
     private static int number(Object v) { return v instanceof Number n ? n.intValue() : 0; }
 
     private Map<String, Object> planWrapper(Customer customer) {

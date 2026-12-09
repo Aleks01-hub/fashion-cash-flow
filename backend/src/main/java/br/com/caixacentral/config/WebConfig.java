@@ -19,8 +19,10 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        // Phones open the screen by the computer's address on the store network; pages from the internet stay out.
         registry.addMapping("/api/**")
-                .allowedOrigins("http://localhost:5173", "http://localhost:4173")
+                .allowedOriginPatterns("http://localhost:[*]", "http://127.0.0.1:[*]",
+                        "http://192.168.*.*:[*]", "http://10.*.*.*:[*]", "http://172.*.*.*:[*]")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*");
     }
