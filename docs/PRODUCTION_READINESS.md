@@ -25,7 +25,7 @@ O Spring Boot usa MySQL por padrão neste branch. O Hibernate está configurado 
 - [x] AV (teste automático): registrar conta, abatimento parcial, abatimento total, valor acima do saldo e histórico de pagamentos.
 - [ ] Segurança: endpoints privados recusam chamadas sem token (coberto por teste); perfis de vendedor não conseguem executar ações administrativas via API.
 - [x] Concorrência (teste automático): duas vendas simultâneas da última unidade não podem deixar estoque negativo.
-- [ ] Recuperação: gerar backup e restaurar esse backup em um banco separado.
+- [ ] Recuperação: gerar backup e restaurar esse backup em um banco separado. Scripts prontos, ainda não executados contra o MySQL real: `./scripts/backup-mysql.sh` e `./scripts/restore-test.sh <arquivo>`.
 - [ ] Implantação: HTTPS, CORS restrito ao domínio real, segredos fora do Git, logs sem dados sensíveis, política de backup e procedimento de recuperação documentados.
 
 Os itens marcados foram cobertos por testes automáticos contra H2, não contra o MySQL real: repita-os manualmente no MySQL local antes de liberar. Continuam pendentes: perfis de vendedor sem acesso administrativo na API, persistência e reinício contra o MySQL, backup/restauração, HTTPS/CORS/segredos/logs e migrações versionadas (Flyway).

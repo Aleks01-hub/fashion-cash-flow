@@ -11,35 +11,33 @@ Sistema de gestão e PDV para lojas de moda, com foco em vendas, fichas/contas a
 - **Gestão:** caixa, estoque, histórico de movimentações, compras, fornecedores, relatórios e agenda.
 - **Perfil e Configurações:** perfil do operador, equipe/perfis, loja atual, prazo padrão de ficha, notificações, aparência, backup local e restauração.
 
-## Persistência atual
+## Persistência
 
-O frontend continua operando localmente para o MVP, usando `localStorage` para manter dados de produtos, clientes, vendas, trocas, estoque, compras, agenda, perfil e configurações.
+O servidor (API + MySQL) é a fonte da verdade: produtos, clientes, vendas, trocas, estoque, movimentos e fichas (AV) ficam no banco. Estoque e saldos de ficha só mudam por operações da API (venda, edição, cancelamento, troca, entrada de estoque, abatimento), cada uma em uma transação. O navegador guarda apenas um cache de leitura.
 
-## Backend
+Ainda locais, no `localStorage` de cada navegador (não use como registro oficial): caixa, compras de fornecedor, agenda e configurações. A tela de reservas está vazia até esses módulos migrarem.
 
-A base de uma API em **Java + Spring Boot + PostgreSQL** está em `/backend`. O frontend ainda não foi migrado para consumir a API; a próxima etapa é substituir a persistência local por endpoints autenticados e centralizados.
+O sistema começa **vazio**: não há produtos nem clientes de demonstração. Se este navegador já tinha produtos e clientes reais cadastrados e o servidor está vazio, eles são importados uma única vez (vendas antigas não são importadas; veja `docs/api-migration.md`).
 
-## Desenvolvimento
+## Como rodar neste computador
 
-```bash
-npm install
-npm run dev
-```
+Pré-requisitos: Docker, Java 17+, Maven e Node.js 22+. No Windows, use o WSL (os scripts são em bash).
 
-Backend:
+1. Copie `.env.example` para `.env` e troque **todas** as senhas de exemplo por senhas fortes e diferentes (o `.env` não vai para o Git).
+2. Rode `./scripts/start.sh`. Ele sobe o banco, a API (`http://localhost:8080`) e a tela (`http://localhost:5173`).
+3. Entre com o login `admin` e a senha definida em `INITIAL_ADMIN_PASSWORD`. O administrador só é criado quando a tabela de usuários está vazia.
 
-```bash
-docker compose up -d
-cd backend
-mvn spring-boot:run
-```
+Endpoint de saúde: `GET http://localhost:8080/api/health`. Não rode `docker compose down -v`: isso apaga o banco.
 
-Endpoint de saúde:
+## Backup
 
-```
-GET http://localhost:8080/api/health
-```
+- `./scripts/backup-mysql.sh` gera `backups/caixa_central_AAAAMMDD_HHMMSS.sql.gz` e mantém os 30 mais recentes. Agende para rodar todo dia e copie os arquivos também para fora deste computador.
+- `./scripts/restore-test.sh backups/<arquivo>` restaura em um banco separado e mostra as contagens, sem tocar no banco real. Faça esse teste antes de confiar no backup.
+
+## Testes
+
+`cd backend && mvn test` (usa H2 em memória, não o MySQL real). Antes de vender de verdade, siga `docs/PRODUCTION_READINESS.md`.
 
 ## Observação
 
-O projeto está estruturado como um MVP funcional de gestão comercial. Para produção, a autenticação, autorização, auditoria e persistência centralizada devem ser ligadas ao backend.
+O projeto ainda é um MVP. Pendentes antes de uso mais amplo: permissões por perfil na API, cadastro de usuários e troca de senha pela API, migração do caixa/compras/agenda, migrações versionadas do banco (Flyway) e HTTPS.

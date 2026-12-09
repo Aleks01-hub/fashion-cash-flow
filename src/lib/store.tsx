@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, ApiError } from "./api";
 import { customerFromApi, customerToApi, productFromApi, productToApi, type ApiCustomer, type ApiProduct } from "./api-mappers";
 import { toast } from "sonner";
-import { customers as seedCustomers, products as seedProducts, reservations as seedReservations, sales as seedSales, stores, type Customer, type Product, type Reservation, type Sale, type SalePaymentMethod } from "./mock-data";
+import { customers as seedCustomers, products as seedProducts, sales as seedSales, stores, type Customer, type Product, type Reservation, type Sale, type SalePaymentMethod } from "./mock-data";
 import { brl, isOverdue } from "./format";
 
 export type ParsedCommand =
@@ -42,6 +42,11 @@ type Ctx = {
 
 const StoreContext = createContext<Ctx | null>(null);
 
+// The demo records in mock-data.ts (ids such as "p1", "c1", "s1") are never loaded or imported:
+// a real store starts empty. Records created in the app have UUID ids and are kept.
+const demoIds = new Set<string>([...seedProducts, ...seedCustomers, ...seedSales].map((row) => row.id));
+const withoutDemo = <T extends { id: string }>(rows: T[]) => rows.filter((row) => !demoIds.has(row.id));
+
 function load<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try { return JSON.parse(window.localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
@@ -61,10 +66,10 @@ function sendConfiguredWhatsApp(event: "compra" | "pagamento" | "parcelamento", 
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [products, setProducts] = useState<Product[]>(() => load("modah:products", seedProducts));
-  const [customers, setCustomers] = useState<Customer[]>(() => load<Customer[]>("modah:customers", seedCustomers).map((c) => ({ ...c, birthDate: c.birthDate || c.notes?.match(/Nascimento:\s*(\d{4}-\d{2}-\d{2})/)?.[1] || "" })));
-  const [reservations] = useState<Reservation[]>(seedReservations);
-  const [sales, setSales] = useState<Sale[]>(() => load("modah:sales", seedSales));
+  const [products, setProducts] = useState<Product[]>(() => withoutDemo(load<Product[]>("modah:products", [])));
+  const [customers, setCustomers] = useState<Customer[]>(() => withoutDemo(load<Customer[]>("modah:customers", [])).map((c) => ({ ...c, birthDate: c.birthDate || c.notes?.match(/Nascimento:\s*(\d{4}-\d{2}-\d{2})/)?.[1] || "" })));
+  const [reservations] = useState<Reservation[]>([]);
+  const [sales, setSales] = useState<Sale[]>(() => withoutDemo(load<Sale[]>("modah:sales", [])));
   const [exchanges, setExchanges] = useState<ExchangeRecord[]>(() => load("modah:exchanges", []));
   const [stockMovements, setStockMovements] = useState<StockMovement[]>(() => load("modah:stock-movements", []));
   const [store, setStore] = useState<string>(stores[0]!);

@@ -1,29 +1,25 @@
 # Caixa Central API
 
-Backend inicial do Caixa Central usando Java 17, Spring Boot 4.1.1 e PostgreSQL 18.6.
+Backend do Caixa Central usando Java 17, Spring Boot 4.1.1 e MySQL 8.4.
 
 ## Estrutura
 
 - REST API
 - Spring Data JPA
-- PostgreSQL
+- MySQL (Docker)
 - Endpoint de saúde em `GET /api/health`
 
 ## Executar
 
 Na raiz:
 
-```bash
-docker compose up -d
-cd backend
-mvn spring-boot:run
-```
+O jeito mais simples é `./scripts/start.sh` na raiz (veja o README principal). Manualmente: `docker compose up -d mysql`, exporte `DATABASE_PASSWORD` e `INITIAL_ADMIN_PASSWORD` e rode `mvn spring-boot:run` em `backend/`.
 
-O frontend atual continua funcionando localmente; esta API é a base para migrar os dados do localStorage para persistência centralizada.
+Testes: `mvn test` (H2 em memória).
 
-## Próxima integração
+## Pendente
 
-Migrar produtos, clientes, vendas, fichas, pagamentos, estoque, trocas, agenda e usuários para entidades JPA e proteger endpoints com autenticação e autorização por perfil.
+Autorização por perfil nos endpoints, usuários e troca de senha pela API, caixa/compras/agenda, migrações versionadas (Flyway).
 
 ## WhatsApp Cloud API
 
