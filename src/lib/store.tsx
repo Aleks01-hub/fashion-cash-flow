@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { customerFromApi, customerToApi, productFromApi, productToApi, type ApiCustomer, type ApiProduct } from "./api-mappers";
 import { toast } from "sonner";
 import { customers as seedCustomers, products as seedProducts, reservations as seedReservations, sales as seedSales, stores, type Customer, type Product, type Reservation, type Sale, type SalePaymentMethod } from "./mock-data";
@@ -28,13 +28,13 @@ type Ctx = {
   exchanges: ExchangeRecord[]; stockMovements: StockMovement[];
   store: string; setStore: (s: string) => void; online: boolean; setOnline: (v: boolean) => void;
   registerSale: (c: Extract<ParsedCommand, { type: "venda" }>) => void;
-  createSale: (sale: NewSale) => Promise<boolean>; updateSale: (id: string, sale: NewSale) => boolean; cancelSale: (id: string) => boolean;
-  registerExchange: (input: { saleId: string; returnedItemId: string; returnedQty: number; replacement: { productId: string; color: string; size: string; quantity: number } | null; difference: number; notes: string }) => boolean;
+  createSale: (sale: NewSale) => Promise<boolean>; updateSale: (id: string, sale: NewSale) => Promise<boolean>; cancelSale: (id: string) => Promise<boolean>;
+  registerExchange: (input: { saleId: string; returnedItemId: string; returnedQty: number; replacement: { productId: string; color: string; size: string; quantity: number } | null; difference?: number; notes: string }) => Promise<boolean>;
   registerAv: (c: Extract<ParsedCommand, { type: "abate_av" }>) => void;
   updateCustomer: (id: string, patch: Partial<Customer>) => void;
   addCustomer: (c: Omit<Customer, "id" | "payments" | "purchases">) => void;
   restock: (productId: string, color: string, size: string, qty: number, note?: string) => void;
-  updateProduct: (id: string, patch: Partial<Product>) => void; addProduct: (p: Omit<Product, "id">) => void; deleteProduct: (id: string) => void;
+  updateProduct: (id: string, patch: Partial<Product>) => void; addProduct: (p: Omit<Product, "id">) => void; deleteProduct: (id: string) => Promise<void>;
   addLedgerPurchase: (customerId: string, items: string, price: number) => void; addLedgerPayment: (customerId: string, amount: number, method: string) => void;
   setAvPlan: (customerId: string, installments: number) => void;
   feed: { id: string; text: string; at: string }[];
@@ -47,10 +47,6 @@ function load<T>(key: string, fallback: T): T {
   try { return JSON.parse(window.localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
 }
 
-const saleItemsText = (sale: Pick<Sale, "items">) =>
-  sale.items.map((i) => i.productName + " " + i.color + " " + i.size + " x" + i.quantity).join(", ");
-
-
 function sendConfiguredWhatsApp(event: "compra" | "pagamento" | "parcelamento", data: Record<string,string>) {
   if (typeof window === "undefined") return;
   try {
@@ -62,38 +58,6 @@ function sendConfiguredWhatsApp(event: "compra" | "pagamento" | "parcelamento", 
     const message = String(template).replace(/\{(\w+)\}/g, (_: string, key: string) => data[key] ?? "");
     void fetch(cfg.apiUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: data["phone"], message, event }) }).catch(() => {});
   } catch { /* ignore */ }
-}
-
-function applySaleToCustomer(customer: Customer, sale: Pick<Sale, "customerId" | "paymentMethod" | "total" | "amountPaid" | "dueDate" | "items">, saleId: string, sign: 1 | -1, date: string) {
-  const purchaseId = saleId;
-  if (sign === -1) {
-    const purchaseRemoved = customer.purchases.some((p) => p.id === purchaseId);
-    const outstanding = sale.paymentMethod === "Ficha (AV)" ? Math.max(0, sale.total - sale.amountPaid) : 0;
-    const av = customer.av && sale.paymentMethod === "Ficha (AV)"
-      ? { ...customer.av, total: Math.max(0, customer.av.total - sale.total), balance: Math.max(0, customer.av.balance - outstanding) }
-      : customer.av;
-    return {
-      ...customer,
-      av,
-      purchases: purchaseRemoved ? customer.purchases.filter((p) => p.id !== purchaseId) : customer.purchases,
-      payments: customer.payments.filter((p) => p.saleId !== saleId),
-    };
-  }
-
-  const purchase = { id: purchaseId, date, items: saleItemsText(sale), price: sale.total, method: sale.paymentMethod };
-  if (sale.paymentMethod !== "Ficha (AV)") return { ...customer, purchases: [purchase, ...customer.purchases.filter((p) => p.id !== purchaseId)] };
-
-  const outstanding = Math.max(0, sale.total - sale.amountPaid);
-  const avBase = customer.av ?? { total: 0, balance: 0, dueDate: sale.dueDate ?? new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) };
-  const newBalance = avBase.balance + outstanding;
-  return {
-    ...customer,
-    av: { ...avBase, total: avBase.total + sale.total, balance: newBalance, dueDate: sale.dueDate ?? avBase.dueDate },
-    purchases: [{ ...purchase, method: "Ficha (AV)" }, ...customer.purchases.filter((p) => p.id !== purchaseId)],
-    payments: sale.amountPaid > 0
-      ? [{ id: crypto.randomUUID(), saleId, date, amount: sale.amountPaid, method: sale.paymentMethod, balanceAfter: newBalance }, ...customer.payments.filter((p) => p.saleId !== saleId)]
-      : customer.payments.filter((p) => p.saleId !== saleId),
-  };
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -109,32 +73,63 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const apiReady = useRef(false);
   const apiSyncing = useRef(false);
+  const syncAgain = useRef(false);
+  const [syncTick, setSyncTick] = useState(0);
+  // What the server last saw of each record. Unchanged records are not sent again, so a device that only has
+  // the screen open can never overwrite what another device saved in the meantime.
+  const synced = useRef(new Map<string, string>());
+  const productSnapshot = (item: Product) => JSON.stringify(productToApi(item));
+  const customerSnapshot = (item: Customer) => JSON.stringify(customerToApi(item));
+  const fail = (error: unknown, fallback: string) => toast.error(error instanceof Error ? error.message : fallback);
 
-  // Products and customers are loaded from the API first. Existing local data is
-  // imported only when the corresponding server collection is empty.
+  // The API is the source of truth: stock, sales, exchanges and ficha balances are always read back from it.
+  const refresh = useCallback(async () => {
+    const [remoteProducts, remoteCustomers, remoteSales, remoteMovements, remoteExchanges] = await Promise.all([
+      api.get<ApiProduct[]>("/api/products"),
+      api.get<ApiCustomer[]>("/api/customers"),
+      api.get<Sale[]>("/api/sales"),
+      api.get<StockMovement[]>("/api/stock/movements"),
+      api.get<ExchangeRecord[]>("/api/exchanges"),
+    ]);
+    const nextProducts = remoteProducts.map(productFromApi);
+    const nextCustomers = remoteCustomers.map(customerFromApi);
+    for (const item of nextProducts) synced.current.set("p:" + item.id, JSON.stringify(productToApi(item)));
+    for (const item of nextCustomers) synced.current.set("c:" + item.id, JSON.stringify(customerToApi(item)));
+    setProducts(nextProducts);
+    setCustomers(nextCustomers);
+    setSales(remoteSales);
+    setStockMovements(remoteMovements);
+    setExchanges(remoteExchanges);
+  }, []);
+
+  const reload = useCallback(async () => {
+    try { await refresh(); } catch { toast.error("A operação foi concluída, mas não foi possível atualizar a tela. Recarregue a página."); }
+  }, [refresh]);
+
+  const applyCustomer = useCallback((row: ApiCustomer) => {
+    const next = customerFromApi(row);
+    synced.current.set("c:" + next.id, JSON.stringify(customerToApi(next)));
+    setCustomers((current) => current.map((item) => item.id === next.id ? next : item));
+    return next;
+  }, []);
+
+  // Existing local products and customers are imported only when the server collection is empty.
   useEffect(() => {
     let cancelled = false;
     const initializeApiData = async () => {
       try {
-        let remoteProducts = await api.get<ApiProduct[]>("/api/products");
-        let remoteCustomers = await api.get<ApiCustomer[]>("/api/customers");
-        const remoteSales = await api.get<Sale[]>("/api/sales");
-        const remoteMovements = await api.get<StockMovement[]>("/api/stock/movements");
-
+        const remoteProducts = await api.get<ApiProduct[]>("/api/products");
+        const remoteCustomers = await api.get<ApiCustomer[]>("/api/customers");
         if (remoteProducts.length === 0) {
           for (const product of products) await api.post<ApiProduct>("/api/products", productToApi(product));
-          remoteProducts = await api.get<ApiProduct[]>("/api/products");
         }
         if (remoteCustomers.length === 0) {
           for (const customer of customers) await api.post<ApiCustomer>("/api/customers", customerToApi(customer));
-          remoteCustomers = await api.get<ApiCustomer[]>("/api/customers");
         }
         if (cancelled) return;
-        if (remoteProducts.length) setProducts(remoteProducts.map(productFromApi));
-        if (remoteCustomers.length) setCustomers(remoteCustomers.map(customerFromApi));
-        setSales(remoteSales);
-        setStockMovements(remoteMovements);
+        await refresh();
         apiReady.current = true;
+        setSyncTick((tick) => tick + 1);
       } catch (error) {
         console.error("API initialization failed; keeping the local cache available.", error);
         toast.error("API indisponível. Produtos e clientes permanecem no cache local até reconectar.");
@@ -152,10 +147,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => { window.localStorage.setItem("modah:exchanges", JSON.stringify(exchanges)); }, [exchanges]);
   useEffect(() => { window.localStorage.setItem("modah:stock-movements", JSON.stringify(stockMovements.slice(0, 500))); }, [stockMovements]);
 
-  // Upsert both collections in one queue so simultaneous React effects cannot
-  // cause one collection to be skipped while the other is syncing.
+  // Sends only the records that changed on this device. The server ignores stock and ficha fields in these
+  // updates; those change only through sales, exchanges, stock adjustments and ficha endpoints.
   useEffect(() => {
-    if (!apiReady.current || apiSyncing.current) return;
+    if (!apiReady.current) return;
+    if (apiSyncing.current) { syncAgain.current = true; return; }
+    const dirtyProducts = products.filter((item) => synced.current.get("p:" + item.id) !== productSnapshot(item));
+    const dirtyCustomers = customers.filter((item) => synced.current.get("c:" + item.id) !== customerSnapshot(item));
+    if (!dirtyProducts.length && !dirtyCustomers.length) return;
     apiSyncing.current = true;
     void (async () => {
       try {
@@ -166,25 +165,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const productIds = new Set(remoteProducts.map((item) => item.id));
         const customerIds = new Set(remoteCustomers.map((item) => item.id));
 
-        for (const product of products) {
+        for (const product of dirtyProducts) {
           const payload = productToApi(product);
           if (productIds.has(product.id)) {
             await api.put<ApiProduct>("/api/products/" + product.id, payload);
+            synced.current.set("p:" + product.id, productSnapshot(product));
           } else {
             const created = await api.post<ApiProduct>("/api/products", payload);
             if (created.id && created.id !== product.id) {
-              setProducts((current) => current.map((item) => item.id === product.id ? productFromApi(created) : item));
+              const next = productFromApi(created);
+              synced.current.set("p:" + next.id, productSnapshot(next));
+              setProducts((current) => current.map((item) => item.id === product.id ? next : item));
             }
           }
         }
-        for (const customer of customers) {
+        for (const customer of dirtyCustomers) {
           const payload = customerToApi(customer);
           if (customerIds.has(customer.id)) {
             await api.put<ApiCustomer>("/api/customers/" + customer.id, payload);
+            synced.current.set("c:" + customer.id, customerSnapshot(customer));
           } else {
             const created = await api.post<ApiCustomer>("/api/customers", payload);
             if (created.id && created.id !== customer.id) {
-              setCustomers((current) => current.map((item) => item.id === customer.id ? customerFromApi(created) : item));
+              const next = customerFromApi(created);
+              synced.current.set("c:" + next.id, customerSnapshot(next));
+              setCustomers((current) => current.map((item) => item.id === customer.id ? next : item));
             }
           }
         }
@@ -193,13 +198,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         toast.error("Não foi possível sincronizar produtos e clientes com a API.");
       } finally {
         apiSyncing.current = false;
+        if (syncAgain.current) { syncAgain.current = false; setSyncTick((tick) => tick + 1); }
       }
     })();
-  }, [products, customers]);
-
-  const pushMovement = useCallback((movement: Omit<StockMovement, "id" | "date">) => {
-    setStockMovements((prev) => [{ ...movement, id: crypto.randomUUID(), date: new Date().toISOString() }, ...prev].slice(0, 500));
-  }, []);
+  }, [products, customers, syncTick]);
 
   const push = useCallback((text: string) => {
     const entry = { id: crypto.randomUUID(), text, at: new Date().toISOString() };
@@ -209,144 +211,63 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const createSale = useCallback(async (sale: NewSale) => {
     if (!sale.items.length || sale.total <= 0) { toast.error("Adicione itens e um valor válido."); return false; }
-    const stock = new Map<string, number>();
-    for (const item of sale.items) {
-      const key = item.productId + "|" + item.color + "|" + item.size;
-      const product = products.find((p) => p.id === item.productId);
-      const variation = product?.variations.find((v) => v.color === item.color && v.size === item.size);
-      const used = stock.get(key) ?? 0;
-      if (!variation || variation.qty - used < item.quantity) { toast.error("Estoque insuficiente para concluir a venda."); return false; }
-      stock.set(key, used + item.quantity);
-    }
-    // Persist the sale first. The backend validates stock and deducts it in one
-    // database transaction; do not change the UI or stock if the API rejects it.
+    // The API validates stock and registers the sale, stock movements and ficha in one transaction.
     let persisted: Sale;
     try {
       persisted = await api.post<Sale>("/api/sales", { ...sale, store: sale.store || store });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível registrar a venda na API.");
+      fail(error, "Não foi possível registrar a venda na API.");
       return false;
     }
-
-    setProducts((prev) => prev.map((p) => ({
-      ...p,
-      variations: p.variations.map((v) => {
-        const sold = stock.get(p.id + "|" + v.color + "|" + v.size) ?? 0;
-        return sold ? { ...v, qty: v.qty - sold } : v;
-      }),
-    })));
-
-    const number = persisted.number;
-    const date = persisted.date || new Date().toISOString();
-    const record: Sale = { ...sale, id: persisted.id, number, date, store: sale.store || store, paymentStatus: persisted.paymentStatus ?? (sale.paymentMethod === "Ficha (AV)" && sale.amountPaid < sale.total ? "pendente" : "pago") };
-    setSales((prev) => [record, ...prev.filter((s) => s.id !== record.id)]);
-
-    for (const item of sale.items) pushMovement({ type: "venda", productId: item.productId, productName: item.productName, color: item.color, size: item.size, quantity: -item.quantity, note: "Venda #" + number });
-    if (sale.customerId) setCustomers((prev) => prev.map((c) => c.id === sale.customerId ? applySaleToCustomer(c, record, record.id, 1, date) : c));
-    push("Venda #" + number + " registrada — " + brl(sale.total) + " (" + sale.paymentMethod + ")");
+    await reload();
+    push("Venda #" + persisted.number + " registrada — " + brl(sale.total) + " (" + sale.paymentMethod + ")");
     return true;
-  }, [push, products, sales, store, pushMovement]);
+  }, [push, store, reload]);
 
-  const updateSale = useCallback((id: string, sale: NewSale) => {
+  const updateSale = useCallback(async (id: string, sale: NewSale) => {
     const old = sales.find((s) => s.id === id);
     if (!old) return false;
-    const needs = new Map<string, number>();
-    sale.items.forEach((i) => needs.set(i.productId + "|" + i.color + "|" + i.size, (needs.get(i.productId + "|" + i.color + "|" + i.size) ?? 0) + i.quantity));
-    for (const [key, qty] of needs) {
-      const [productId, color, size] = key.split("|");
-      const product = products.find((p) => p.id === productId);
-      const variation = product?.variations.find((v) => v.color === color && v.size === size);
-      const oldQty = old.items.filter((i) => i.productId === productId && i.color === color && i.size === size).reduce((n, i) => n + i.quantity, 0);
-      if (!variation || variation.qty + oldQty < qty) { toast.error("A nova venda não cabe no estoque disponível."); return false; }
+    if (!sale.items.length || sale.total <= 0) { toast.error("Adicione itens e um valor válido."); return false; }
+    try {
+      await api.put<Sale>("/api/sales/" + id, { ...sale, store: sale.store || store });
+    } catch (error) {
+      fail(error, "Não foi possível editar a venda na API.");
+      return false;
     }
-
-    setProducts((prev) => prev.map((p) => ({
-      ...p,
-      variations: p.variations.map((v) => {
-        const key = p.id + "|" + v.color + "|" + v.size;
-        const oldQty = old.items.filter((i) => i.productId + "|" + i.color + "|" + i.size === key).reduce((n, i) => n + i.quantity, 0);
-        const newQty = sale.items.filter((i) => i.productId + "|" + i.color + "|" + i.size === key).reduce((n, i) => n + i.quantity, 0);
-        return oldQty || newQty ? { ...v, qty: v.qty + oldQty - newQty } : v;
-      }),
-    })));
-
-    const record: Sale = { ...sale, id, number: old.number, date: old.date, store: sale.store || store, paymentStatus: sale.paymentMethod === "Ficha (AV)" && sale.amountPaid < sale.total ? "pendente" : "pago" };
-    setSales((prev) => prev.map((s) => s.id === id ? record : s));
-    old.items.forEach((i) => pushMovement({ type: "ajuste", productId: i.productId, productName: i.productName, color: i.color, size: i.size, quantity: i.quantity, note: "Estorno para edição da venda #" + old.number }));
-    sale.items.forEach((i) => pushMovement({ type: "venda", productId: i.productId, productName: i.productName, color: i.color, size: i.size, quantity: -i.quantity, note: "Nova composição da venda #" + old.number }));
-    setCustomers((prev) => {
-      let next = prev;
-      if (old.customerId) next = next.map((c) => c.id === old.customerId ? applySaleToCustomer(c, old, old.id, -1, old.date) : c);
-      if (sale.customerId) next = next.map((c) => c.id === sale.customerId ? applySaleToCustomer(c, record, id, 1, old.date) : c);
-      return next;
-    });
+    await reload();
     push("Venda #" + old.number + " editada");
     return true;
-  }, [push, products, sales, store, pushMovement]);
+  }, [push, sales, store, reload]);
 
-  const cancelSale = useCallback((id: string) => {
+  const cancelSale = useCallback(async (id: string) => {
     const sale = sales.find((s) => s.id === id);
     if (!sale) return false;
-    setProducts((prev) => prev.map((p) => {
-      const items = sale.items.filter((i) => i.productId === p.id);
-      return items.length ? { ...p, variations: p.variations.map((v) => {
-        const qty = items.filter((i) => i.color === v.color && i.size === v.size).reduce((sum, i) => sum + i.quantity, 0);
-        return qty ? { ...v, qty: v.qty + qty } : v;
-      }) } : p;
-    }));
-    sale.items.forEach((i) => pushMovement({ type: "devolução", productId: i.productId, productName: i.productName, color: i.color, size: i.size, quantity: i.quantity, note: "Cancelamento da venda #" + sale.number }));
-    setSales((prev) => prev.filter((s) => s.id !== id));
-    if (sale.customerId) setCustomers((prev) => prev.map((c) => c.id === sale.customerId ? applySaleToCustomer(c, sale, sale.id, -1, sale.date) : c));
-    setExchanges((prev) => prev.filter((e) => e.saleId !== id));
+    try {
+      await api.delete("/api/sales/" + id);
+    } catch (error) {
+      fail(error, "Não foi possível cancelar a venda na API.");
+      return false;
+    }
+    await reload();
     push("Venda #" + sale.number + " cancelada e estoque/financeiro estornados");
     return true;
-  }, [push, sales, pushMovement]);
+  }, [push, sales, reload]);
 
-  const registerExchange = useCallback((input: { saleId: string; returnedItemId: string; returnedQty: number; replacement: { productId: string; color: string; size: string; quantity: number } | null; difference: number; notes: string }) => {
+  const registerExchange = useCallback(async (input: { saleId: string; returnedItemId: string; returnedQty: number; replacement: { productId: string; color: string; size: string; quantity: number } | null; difference?: number; notes: string }) => {
     const sale = sales.find((s) => s.id === input.saleId);
     if (!sale) return false;
-    const returned = sale.items.find((i) => i.id === input.returnedItemId);
-    if (!returned || input.returnedQty < 1) { toast.error("Selecione um item e uma quantidade válida."); return false; }
-    const alreadyReturned = exchanges.filter((e) => e.saleId === sale.id && e.returned.saleItemId === returned.id).reduce((n, e) => n + e.returned.quantity, 0);
-    if (input.returnedQty > returned.quantity - alreadyReturned) { toast.error("A quantidade devolvida ultrapassa o saldo disponível da venda."); return false; }
-
-    let replacementProduct: Product | undefined;
-    let replacementVariation: Product["variations"][number] | undefined;
-    if (input.replacement) {
-      replacementProduct = products.find((p) => p.id === input.replacement!.productId);
-      replacementVariation = replacementProduct?.variations.find((v) => v.color === input.replacement!.color && v.size === input.replacement!.size);
-      if (!replacementVariation || replacementVariation.qty < input.replacement.quantity) { toast.error("Estoque insuficiente para o produto da troca."); return false; }
+    if (!input.returnedItemId || input.returnedQty < 1) { toast.error("Selecione um item e uma quantidade válida."); return false; }
+    // The difference is calculated by the API from the sale price and the current replacement price.
+    try {
+      await api.post("/api/sales/" + sale.id + "/exchanges", { returnedItemId: input.returnedItemId, returnedQty: input.returnedQty, replacement: input.replacement, notes: input.notes });
+    } catch (error) {
+      fail(error, "Não foi possível registrar a troca na API.");
+      return false;
     }
-
-    const record: ExchangeRecord = {
-      id: crypto.randomUUID(), date: new Date().toISOString(), saleId: sale.id, saleNumber: sale.number, customerId: sale.customerId, customerName: sale.customerName,
-      returned: { saleItemId: returned.id, productId: returned.productId, productName: returned.productName, color: returned.color, size: returned.size, quantity: input.returnedQty, unitPrice: returned.unitPrice },
-      replacement: replacementProduct && replacementVariation && input.replacement ? { productId: replacementProduct.id, productName: replacementProduct.name, color: replacementVariation.color, size: replacementVariation.size, quantity: input.replacement.quantity, unitPrice: replacementProduct.price } : null,
-      difference: Number(input.difference) || 0, notes: input.notes,
-    };
-    setProducts((prev) => prev.map((p) => {
-      const returnedQty = p.id === returned.productId ? input.returnedQty : 0;
-      const replacementQty = replacementProduct?.id === p.id ? input.replacement?.quantity ?? 0 : 0;
-      return { ...p, variations: p.variations.map((v) => {
-        if (p.id === returned.productId && v.color === returned.color && v.size === returned.size) return { ...v, qty: v.qty + returnedQty };
-        if (replacementProduct && p.id === replacementProduct.id && v.color === replacementVariation?.color && v.size === replacementVariation?.size) return { ...v, qty: v.qty - replacementQty };
-        return v;
-      }) };
-    }));
-    pushMovement({ type: "troca", productId: returned.productId, productName: returned.productName, color: returned.color, size: returned.size, quantity: input.returnedQty, note: "Troca da venda #" + sale.number });
-    if (replacementProduct && replacementVariation && input.replacement) pushMovement({ type: "troca", productId: replacementProduct.id, productName: replacementProduct.name, color: replacementVariation.color, size: replacementVariation.size, quantity: -input.replacement.quantity, note: "Troca da venda #" + sale.number });
-
-    setExchanges((prev) => [record, ...prev]);
-    if (sale.customerId && sale.paymentMethod === "Ficha (AV)" && record.difference !== 0) {
-      setCustomers((prev) => prev.map((c) => {
-        if (c.id !== sale.customerId || !c.av) return c;
-        const balance = Math.max(0, c.av.balance + record.difference);
-        return { ...c, av: { ...c.av, balance } };
-      }));
-    }
+    await reload();
     push("Troca da venda #" + sale.number + " registrada");
     return true;
-  }, [push, sales, products, exchanges, pushMovement]);
+  }, [push, sales, reload]);
 
   const registerSale = useCallback((c: Extract<ParsedCommand, { type: "venda" }>) => {
     void createSale({
@@ -357,14 +278,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, [createSale]);
 
-  const registerAv = useCallback((c: Extract<ParsedCommand, { type: "abate_av" }>) => {
-    setCustomers((prev) => prev.map((cu) => {
-      if (cu.id !== c.customerId || !cu.av) return cu;
-      const balance = Math.max(0, cu.av.balance - c.valor);
-      return { ...cu, av: { ...cu.av, balance }, payments: [{ id: crypto.randomUUID(), date: new Date().toISOString(), amount: c.valor, method: c.forma_pagamento, balanceAfter: balance }, ...cu.payments] };
-    }));
-    push("Vendedor Alex registrou abate de " + brl(c.valor) + " no AV de " + c.cliente + " (" + c.forma_pagamento + ")");
-  }, [push]);
+  const registerAv = useCallback(async (c: Extract<ParsedCommand, { type: "abate_av" }>) => {
+    try {
+      applyCustomer(await api.post<ApiCustomer>("/api/customers/" + c.customerId + "/av/payments", { amount: c.valor, method: c.forma_pagamento }));
+      push("Vendedor Alex registrou abate de " + brl(c.valor) + " no AV de " + c.cliente + " (" + c.forma_pagamento + ")");
+    } catch (error) { fail(error, "Não foi possível registrar o abatimento na API."); }
+  }, [push, applyCustomer]);
 
   const updateCustomer = useCallback((id: string, patch: Partial<Customer>) => setCustomers((prev) => prev.map((c) => c.id === id ? { ...c, ...patch } : c)), []);
   const addCustomer = useCallback((c: Omit<Customer, "id" | "payments" | "purchases">) => {
@@ -377,53 +296,67 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const v = p?.variations.find((x) => x.color === color && x.size === size);
     if (!p || !v) { toast.error("Produto ou variação não encontrada."); return; }
     void api.post("/api/stock/adjustments", { productId, color, size, quantity: qty, type: "entrada", note })
-      .then(() => {
-        setProducts((prev) => prev.map((item) => item.id !== productId ? item : { ...item, variations: item.variations.map((variation) => variation.color === color && variation.size === size ? { ...variation, qty: variation.qty + qty } : variation) }));
-        pushMovement({ type: "entrada", productId, productName: p.name, color, size, quantity: qty, note });
+      .then(async () => {
+        await reload();
         push("Entrada de estoque: " + color + " " + size + " +" + qty);
       })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Não foi possível atualizar o estoque na API."));
-  }, [push, products, pushMovement]);
+      .catch((error) => fail(error, "Não foi possível atualizar o estoque na API."));
+  }, [push, products, reload]);
 
-  const updateProduct = useCallback((id: string, patch: Partial<Product>) => setProducts((prev) => prev.map((p) => p.id === id ? { ...p, ...patch } : p)), []);
+  const updateProduct = useCallback((id: string, patch: Partial<Product>) => {
+    const current = products.find((p) => p.id === id);
+    setProducts((prev) => prev.map((p) => p.id === id ? { ...p, ...patch } : p));
+    if (!current || !patch.variations) return;
+    // Quantities are not saved with the catalogue data: a changed quantity becomes a stock adjustment on the API.
+    const changes = patch.variations.flatMap((v) => {
+      const before = current.variations.find((x) => x.color === v.color && x.size === v.size);
+      return before && before.qty !== v.qty ? [{ color: v.color, size: v.size, quantity: v.qty - before.qty }] : [];
+    });
+    if (!changes.length) return;
+    void (async () => {
+      try {
+        for (const change of changes) await api.post("/api/stock/adjustments", { productId: id, ...change, type: "ajuste", note: "Ajuste manual no cadastro do produto" });
+      } catch (error) { fail(error, "Não foi possível ajustar o estoque na API."); }
+      await reload();
+    })();
+  }, [products, reload]);
   const addProduct = useCallback((p: Omit<Product, "id">) => setProducts((prev) => [{ ...p, id: crypto.randomUUID() }, ...prev]), []);
-  const deleteProduct = useCallback((id: string) => setProducts((prev) => prev.filter((p) => p.id !== id)), []);
-  const addLedgerPurchase = useCallback((customerId: string, items: string, price: number) => {
-    setCustomers((prev) => prev.map((cu) => {
-      if (cu.id !== customerId) return cu;
-      const av = cu.av ? { ...cu.av, total: cu.av.total + price, balance: cu.av.balance + price } : { total: price, balance: price, dueDate: new Date(Date.now() + 30 * 864e5).toISOString().slice(0,10) };
-      const next = { ...cu, av, purchases: [{ id: crypto.randomUUID(), date: new Date().toISOString(), items, price, method: "Ficha (AV)" }, ...cu.purchases] };
-      sendConfiguredWhatsApp("compra", { phone: cu.whatsapp, cliente: cu.name, valor: brl(price), saldo: brl(av.balance) });
-      return next;
-    }));
-    push("Compra na ficha: " + items + " — " + brl(price));
-  }, [push]);
+  const deleteProduct = useCallback(async (id: string) => {
+    try {
+      await api.delete("/api/products/" + id);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) { fail(error, "Não foi possível excluir o produto na API."); return; }
+    }
+    synced.current.delete("p:" + id);
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+  }, []);
 
-  const setAvPlan = useCallback((customerId: string, installments: number) => {
+  const addLedgerPurchase = useCallback(async (customerId: string, items: string, price: number) => {
+    try {
+      const next = applyCustomer(await api.post<ApiCustomer>("/api/customers/" + customerId + "/av/purchases", { items, price }));
+      sendConfiguredWhatsApp("compra", { phone: next.whatsapp, cliente: next.name, valor: brl(price), saldo: brl(next.av?.balance ?? 0) });
+      push("Compra na ficha: " + items + " — " + brl(price));
+    } catch (error) { fail(error, "Não foi possível registrar a compra na ficha."); }
+  }, [push, applyCustomer]);
+
+  const setAvPlan = useCallback(async (customerId: string, installments: number) => {
     if (installments < 1) return;
-    setCustomers((prev) => prev.map((cu) => {
-      if (cu.id !== customerId || !cu.av) return cu;
-      const nextPlan = { installments, mode: installments === 1 ? "aberto" as const : "parcelado" as const, startedAt: new Date().toISOString() };
-      sendConfiguredWhatsApp("parcelamento", { phone: cu.whatsapp, cliente: cu.name, saldo: brl(cu.av.balance), parcelas: String(installments), parcela: installments > 1 ? brl(cu.av.balance / installments) : "pagamento livre" });
-      return { ...cu, av: { ...cu.av, plan: nextPlan } };
-    }));
-    push("Parcelamento da ficha atualizado");
-  }, [push]);
+    try {
+      const next = applyCustomer(await api.put<ApiCustomer>("/api/customers/" + customerId + "/av/plan", { installments }));
+      const balance = next.av?.balance ?? 0;
+      sendConfiguredWhatsApp("parcelamento", { phone: next.whatsapp, cliente: next.name, saldo: brl(balance), parcelas: String(installments), parcela: installments > 1 ? brl(balance / installments) : "pagamento livre" });
+      push("Parcelamento da ficha atualizado");
+    } catch (error) { fail(error, "Não foi possível atualizar o parcelamento na API."); }
+  }, [push, applyCustomer]);
 
-  const addLedgerPayment = useCallback((customerId: string, amount: number, method: string) => {
+  const addLedgerPayment = useCallback(async (customerId: string, amount: number, method: string) => {
     if (amount <= 0) return;
-    setCustomers((prev) => prev.map((cu) => {
-      if (cu.id !== customerId || !cu.av) return cu;
-      const balance = Math.max(0, cu.av.balance - amount);
-      const currentPlan = cu.av.plan;
-      const nextPlan = currentPlan && currentPlan.installments > 1
-        ? { ...currentPlan, remainingInstallments: balance > 0 ? Math.max(1, currentPlan.remainingInstallments ?? currentPlan.installments) : 0 }
-        : currentPlan;
-      sendConfiguredWhatsApp("pagamento", { phone: cu.whatsapp, cliente: cu.name, valor: brl(amount), saldo: brl(balance) });
-      return { ...cu, av: { ...cu.av, balance, plan: nextPlan }, payments: [{ id: crypto.randomUUID(), date: new Date().toISOString(), amount, method, balanceAfter: balance }, ...cu.payments] };
-    }));
-    push("Abatimento de " + brl(amount) + " registrado (" + method + ")");
-  }, [push]);
+    try {
+      const next = applyCustomer(await api.post<ApiCustomer>("/api/customers/" + customerId + "/av/payments", { amount, method }));
+      sendConfiguredWhatsApp("pagamento", { phone: next.whatsapp, cliente: next.name, valor: brl(amount), saldo: brl(next.av?.balance ?? 0) });
+      push("Abatimento de " + brl(amount) + " registrado (" + method + ")");
+    } catch (error) { fail(error, "Não foi possível registrar o abatimento na API."); }
+  }, [push, applyCustomer]);
 
   const value = useMemo(() => ({ products, customers, reservations, sales, exchanges, stockMovements, store, setStore, online, setOnline, registerSale, createSale, updateSale, cancelSale, registerExchange, registerAv, updateCustomer, addCustomer, restock, updateProduct, addProduct, deleteProduct, addLedgerPurchase, addLedgerPayment, setAvPlan, feed }), [products, customers, reservations, sales, exchanges, stockMovements, store, online, registerSale, createSale, updateSale, cancelSale, registerExchange, registerAv, updateCustomer, addCustomer, restock, updateProduct, addProduct, deleteProduct, addLedgerPurchase, addLedgerPayment, setAvPlan, feed]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
